@@ -172,18 +172,20 @@ The plan is Pro. Spend management is per team, so its level is set against
 the whole team, not against artist-mcp's few cents. Read from the dashboard by
 the owner on 2026-11-28, since the API paths tried returned 404:
 
-- **Budget: $200**, with alerts at **$100, $150 and $200**.
-- The team's bill for the 30 days measured here is $31.54, so the first alert
-  sits at about three times a normal month, and artist-mcp's share of that
-  month is $0.02.
-- Whether the team's projects pause at $200 was not recorded.
+- **Budget: $200** at first, with alerts at **$100, $150 and $200**. The
+  owner lowered it to **$100** the same day. The thresholds under the new
+  amount are whatever the dashboard set; they were not re-read.
+- **Pause at the limit: off**, by the owner's decision. Reaching the budget
+  sends alerts and stops nothing.
+- The team's bill for the 30 days measured here is $31.54, so $100 is about
+  three times a normal month, and artist-mcp's share of that month is $0.02.
 
 - **Docs**: set a spend amount with alert thresholds, and decide whether
   production should pause at the limit.
 - **Applies?** Yes, and it is already in place.
-- **Not changed**: the level suits a team that bills about $30 a month. A
-  pause would take hosted down for every caller, so it is the owner's call and
-  is left as it is.
+- **Changed by the owner**: $200 to $100, which still clears a $30 month by
+  a wide margin. No pause, because a pause would take hosted down for every
+  caller in the team's projects at once.
 
 ## Supabase
 
@@ -266,6 +268,13 @@ on Nano today.
 - **Risk**: a few minutes in which hosted MCP calls, sign-in and the task
   view fail. A quiet hour avoids most of it. The change is made in the
   dashboard and can be reversed the same way.
+- **Done** by the owner on 2026-11-28, in the dashboard. Checked straight
+  after: Postgres restarted at 21:17:57 UTC, `shared_buffers` is 256 MB and
+  `effective_cache_size` 768 MB (a 1 GB instance's defaults),
+  `max_connections` 60, the project `ACTIVE_HEALTHY`, and database size and
+  hit rates unchanged. Hosted reached the database again: a token request for
+  an unknown client was refused `invalid_client` (a lookup, not a 500) in
+  0.5 s, and `/sign-in` and the discovery document answered 200.
 - **Spend cap**: left on. It stops overage on usage items such as egress and
   disk, and compute is billed separately from it, so it neither blocks nor
   charges for the Micro upgrade.
@@ -275,9 +284,9 @@ on Nano today.
 | Change | Status |
 | --- | --- |
 | Narrow the proxy matcher (V3) | In its own pull request into `release` (`perf/proxy-matcher`). `scripts/proxy-matcher.test.mjs` checks every session path is matched and every sessionless one is not, with Next's own matcher, and fails on the old matcher; `pnpm test` passes. **Not yet checked by signing in**: `apps/web/.env.local` still points at the deleted staging project and Docker is not installed, so sign-in, `/oauth/authorize` and `/aufgaben` have not been exercised against a live session |
-| Vercel spend alerts (V7) | Already in place: a $200 budget, alerting at $100, $150 and $200. Not changed |
+| Vercel spend alerts (V7) | Budget lowered by the owner from $200 to $100 on 2026-11-28, with no pause at the limit |
 | Supabase spend (S6) | Already in place: Pro plan with the spend cap on. Not changed |
-| Supabase compute to Micro (S6) | Recommended, at no cost. Waiting on the owner's go-ahead, since it restarts the production database |
+| Supabase compute to Micro (S6) | Done by the owner on 2026-11-28, and checked (S6) |
 | Everything else above | Not made, reasons recorded in place |
 
 Before-and-after usage for the proxy change cannot be compared per route
