@@ -30,6 +30,15 @@ export const proxy = async (request: NextRequest) => {
   return response;
 };
 
+/**
+ * Only paths that use the cookie session. The excluded API routes and the
+ * /.well-known rewrites are bearer-authenticated or anonymous: none of them
+ * reads the session cookie, so running the refresh there was an invocation
+ * spent before every MCP call for nothing (docs/usage-and-performance.md, V3).
+ * /oauth/authorize is a page that does read the session, and stays matched.
+ */
 export const config = {
-  matcher: ['/((?!_next/static|_next/image|favicon.ico).*)'],
+  matcher: [
+    '/((?!_next/static|_next/image|favicon.ico|api/mcp|api/oauth|api/well-known|api/client-config|\\.well-known).*)',
+  ],
 };
