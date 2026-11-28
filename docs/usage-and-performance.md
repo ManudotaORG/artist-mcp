@@ -43,8 +43,8 @@ The checkout was linked only for the inspect and advisor commands and unlinked
 straight after; `supabase projects list` reports `"linked": false`.
 
 **Not yet measured**, because both need a dashboard sign-in: Vercel usage in
-units rather than dollars, and Supabase's plan, compute size, egress and MAU
-from the organization usage page. Vercel's spend management settings were not
+units rather than dollars, and Supabase's egress and MAU from the
+organization usage page. Vercel's spend management settings were not
 readable through the API paths tried; the owner read them from the dashboard
 (V7).
 
@@ -246,8 +246,29 @@ which must be written back. Dead tuples stay below the autovacuum threshold.
 - **Connection pooling** (Supavisor settings, pool size): the app opens no
   direct Postgres connections, only supabase-js over HTTP.
 - **Storage** scaling and image transformation: Storage is not used.
-- **Compute upgrade**: a 13 MB database with a 100% cache hit rate is not
-  compute-bound. The plan and size are still to be read off the dashboard.
+- **Compute upgrade for performance**: a 13 MB database with a 100% cache
+  hit rate is not compute-bound. See S6 for the free one.
+
+### S6. Plan, spend cap and compute
+
+Read from the dashboard by the owner on 2026-11-28: the organization is on
+**Pro**, with the **spend cap on**. The dashboard offers this project a **free
+upgrade to Micro**, "double the memory at no extra cost", which means it runs
+on Nano today.
+
+- **Docs** (compute-and-disk): Pro includes $10 a month of compute credits,
+  which covers one Micro instance in full. Micro has 1 GB of memory against
+  Nano's 0.5 GB. Changing compute size restarts the database, which takes a
+  few minutes.
+- **Applies?** Yes. Nothing here is short of memory today, but Postgres,
+  PostgREST and Auth share that 0.5 GB, and the upgrade costs nothing.
+- **Expected saving**: none in money, and it adds none. The gain is headroom.
+- **Risk**: a few minutes in which hosted MCP calls, sign-in and the task
+  view fail. A quiet hour avoids most of it. The change is made in the
+  dashboard and can be reversed the same way.
+- **Spend cap**: left on. It stops overage on usage items such as egress and
+  disk, and compute is billed separately from it, so it neither blocks nor
+  charges for the Micro upgrade.
 
 ## Changes
 
@@ -255,7 +276,8 @@ which must be written back. Dead tuples stay below the autovacuum threshold.
 | --- | --- |
 | Narrow the proxy matcher (V3) | In its own pull request into `release` (`perf/proxy-matcher`). `scripts/proxy-matcher.test.mjs` checks every session path is matched and every sessionless one is not, with Next's own matcher, and fails on the old matcher; `pnpm test` passes. **Not yet checked by signing in**: `apps/web/.env.local` still points at the deleted staging project and Docker is not installed, so sign-in, `/oauth/authorize` and `/aufgaben` have not been exercised against a live session |
 | Vercel spend alerts (V7) | Already in place: a $200 budget, alerting at $100, $150 and $200. Not changed |
-| Supabase spend | Waiting on the plan and its spend cap, read from the dashboard |
+| Supabase spend (S6) | Already in place: Pro plan with the spend cap on. Not changed |
+| Supabase compute to Micro (S6) | Recommended, at no cost. Waiting on the owner's go-ahead, since it restarts the production database |
 | Everything else above | Not made, reasons recorded in place |
 
 Before-and-after usage for the proxy change cannot be compared per route
