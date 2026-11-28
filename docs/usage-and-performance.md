@@ -42,10 +42,11 @@ with the reason.
 The checkout was linked only for the inspect and advisor commands and unlinked
 straight after; `supabase projects list` reports `"linked": false`.
 
-**Not yet measured**, because both need a dashboard sign-in: Vercel's spend
-management settings (not readable through the API paths tried) and units
-rather than dollars; Supabase's plan, compute size, egress and MAU from the
-organization usage page.
+**Not yet measured**, because both need a dashboard sign-in: Vercel usage in
+units rather than dollars, and Supabase's plan, compute size, egress and MAU
+from the organization usage page. Vercel's spend management settings were not
+readable through the API paths tried; the owner read them from the dashboard
+(V7).
 
 ## Vercel
 
@@ -167,10 +168,22 @@ and image guidance has nothing to act on here.
 
 ### V7. Spend alerts
 
-The plan is Pro. The spend management setting could not be read through the
-API, so whether a budget or alert exists is **not known yet**. Vercel's spend
-management is per team, so a level should be chosen against the team's other
-projects, not against artist-mcp's few cents.
+The plan is Pro. Spend management is per team, so its level is set against
+the whole team, not against artist-mcp's few cents. Read from the dashboard by
+the owner on 2026-11-28, since the API paths tried returned 404:
+
+- **Budget: $200**, with alerts at **$100, $150 and $200**.
+- The team's bill for the 30 days measured here is $31.54, so the first alert
+  sits at about three times a normal month, and artist-mcp's share of that
+  month is $0.02.
+- Whether the team's projects pause at $200 was not recorded.
+
+- **Docs**: set a spend amount with alert thresholds, and decide whether
+  production should pause at the limit.
+- **Applies?** Yes, and it is already in place.
+- **Not changed**: the level suits a team that bills about $30 a month. A
+  pause would take hosted down for every caller, so it is the owner's call and
+  is left as it is.
 
 ## Supabase
 
@@ -241,7 +254,8 @@ which must be written back. Dead tuples stay below the autovacuum threshold.
 | Change | Status |
 | --- | --- |
 | Narrow the proxy matcher (V3) | In its own pull request into `release` (`perf/proxy-matcher`). `scripts/proxy-matcher.test.mjs` checks every session path is matched and every sessionless one is not, with Next's own matcher, and fails on the old matcher; `pnpm test` passes. **Not yet checked by signing in**: `apps/web/.env.local` still points at the deleted staging project and Docker is not installed, so sign-in, `/oauth/authorize` and `/aufgaben` have not been exercised against a live session |
-| Spend alerts (V7) | Waiting on the level you choose, and on reading the current settings in the dashboard |
+| Vercel spend alerts (V7) | Already in place: a $200 budget, alerting at $100, $150 and $200. Not changed |
+| Supabase spend | Waiting on the plan and its spend cap, read from the dashboard |
 | Everything else above | Not made, reasons recorded in place |
 
 Before-and-after usage for the proxy change cannot be compared per route
