@@ -283,7 +283,7 @@ on Nano today.
 
 | Change | Status |
 | --- | --- |
-| Narrow the proxy matcher (V3) | In its own pull request into `release` (`perf/proxy-matcher`). `scripts/proxy-matcher.test.mjs` checks every session path is matched and every sessionless one is not, with Next's own matcher, and fails on the old matcher; `pnpm test` passes. **Not yet checked by signing in**: `apps/web/.env.local` still points at the deleted staging project and Docker is not installed, so sign-in, `/oauth/authorize` and `/aufgaben` have not been exercised against a live session |
+| Narrow the proxy matcher (V3) | Shipped in #288, promoted in #290 and deployed 2026-11-28 21:22 UTC. Verified on hosted: in the logs, `/api/mcp` and `/.well-known` no longer run the proxy while `/` and `/sign-in` still do, and the owner signed in and refreshed `/aufgaben`. `/oauth/authorize` was checked with a throwaway client registered for the purpose (`artist-mcp proxy check`, loopback redirect): signed in, the consent screen ran the proxy and showed the session, and Allow issued one authorization code, which was never exchanged, so no token exists for that client. ChatGPT's own reconnect was not tried. `scripts/proxy-matcher.test.mjs` guards the matcher |
 | Vercel spend alerts (V7) | Budget lowered by the owner from $200 to $100 on 2026-11-28, with no pause at the limit |
 | Supabase spend (S6) | Already in place: Pro plan with the spend cap on. Not changed |
 | Supabase compute to Micro (S6) | Done by the owner on 2026-11-28, and checked (S6) |
