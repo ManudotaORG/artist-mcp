@@ -344,14 +344,17 @@ Deliberately out of the MVP. Recorded so they aren't rediscovered as surprises.
    The floor is now tested rather than assumed. The CI job *Package tests on
    the oldest supported Node* runs the package's tests on exactly the floor,
    and `scripts/node-versions.test.mjs` fails when the floor, that job and
-   `.nvmrc` disagree. `.nvmrc` pins 24, matching CI, the release workflow and
-   Vercel. Both `@types/node` are at 24. The package's tests were also run on
+   `.nvmrc` disagree. The package's `@types/node` is at 24, its floor. The package's tests were also run on
    Node 22.23.5 before the choice, and all 805 passed. npm on an older Node
    warns at install but does not refuse.
 
-   Next, decided the same day and not yet done: CI, the release workflow,
-   `.nvmrc` and the Vercel project move to Node 26, the newest LTS. The floor
-   job stays on 24.
+   Then, the same day: CI, the release workflow, `.nvmrc` and the website's
+   `@types/node` moved to Node 26, the newest LTS. The floor job stays on 24.
+   Before the move, the whole suite (lint, both builds, 805 package tests and
+   108 script tests) passed on Node 26.13.1, with no Node warnings. The Vercel
+   project's Node version is a dashboard setting, changed from 24.x to 26.x
+   with the deploy that carried this. Vercel offers 26.x and makes it the
+   default for new projects.
 
 9. **Staging builds misreported their own version over MCP.** Fixed. `set-staging-version.mjs`
    rewrites `package.json` and nothing else, while `src/server.ts` carries the
