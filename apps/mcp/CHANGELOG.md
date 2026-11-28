@@ -5,8 +5,7 @@
 
 ### ⚠ BREAKING CHANGES
 
-* the package requires Node 24 or newer, which supersedes the Node 22 floor earlier in this release. npm on an older Node warns at install and does not refuse.
-* the package requires Node 22 or newer. npm on Node 20 warns at install and does not refuse, but Node 20 is no longer supported.
+* the package requires Node 24 or newer. Node 20 is out of support and 22's ends on 2027-04-30. npm on an older Node warns at install and does not refuse.
 * **0019:** retire the OneNote edit preview
 
 ### Features

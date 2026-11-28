@@ -29,7 +29,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v6
         with:
-          node-version: 24
+          node-version: 26
           cache: pnpm
 
       - name: Install dependencies
@@ -45,7 +45,7 @@ jobs:
 
   # engines.node is a promise about users' machines, and nothing else here
   # runs on the oldest Node it names: the job above, the release workflow and
-  # Vercel all use 24. This runs the package's own tests on the floor, so the
+  # Vercel all use 26, the newest LTS. This runs the package's own tests on the floor, so the
   # promise is checked on every pull request rather than assumed. Keep its
   # node-version equal to the floor in apps/mcp/package.json.
   package-floor:

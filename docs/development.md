@@ -37,8 +37,8 @@ in the artist's project.
 
 - Node.js 24 or newer — that is what `engines.node` promises users, and the
   CI job *Package tests on the oldest supported Node* runs the package's tests
-  on exactly that version. `.nvmrc` pins 24, which CI, the release workflow and
-  the Vercel project run. `scripts/node-versions.test.mjs` fails if the floor,
+  on exactly that version. `.nvmrc` pins 26, the newest LTS, which CI, the
+  release workflow and the Vercel project run. `scripts/node-versions.test.mjs` fails if the floor,
   that job and `.nvmrc` drift apart (gap 8 in [scope.md](scope.md)).
 - pnpm 11 through Corepack.
 - For `apps/web` only: the Supabase CLI and Docker, for the local stack
