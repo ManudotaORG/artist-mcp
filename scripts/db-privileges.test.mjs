@@ -270,11 +270,32 @@ test('a refresh that cannot write its new token leaves the old one working', { s
   assert.equal(admin(`select count(*) from public.oauth_refresh_rotated where refresh_hash = 'rt-a-1'`), '0');
 });
 
-test('a token presented again within two minutes is refused without revoking anything', { skip }, () => {
+/**
+ * A refresh whose response never reached the client: it retries with the token
+ * it still has. Refusing that retry, as the first version of this did, lost
+ * the grant exactly as before. The child it never received is discarded and a
+ * fresh one issued in its place, still in the same family.
+ */
+test('a retry within two minutes, after a lost response, gets a fresh pair and keeps the grant', { skip }, () => {
+  const family = admin(`select family_id from public.oauth_tokens where refresh_hash = 'rt-a-1'`);
   const res = rotate('rt-a-legacy', 'client-chatgpt', 'at-x', 'rt-x');
   assert.ok(res.ok, res.err);
+  assert.equal(res.out, `rotated|${A}`);
+  assert.equal(admin(`select count(*) from public.oauth_tokens where refresh_hash = 'rt-a-1'`), '0');
+  assert.equal(
+    admin(`select family_id = '${family}', parent_refresh_hash from public.oauth_tokens where refresh_hash = 'rt-x'`),
+    't|rt-a-legacy',
+  );
+  assert.equal(admin(`select public.resolve_oauth_token('at-x')`), A);
+});
+
+test('a retry within two minutes, after the client already moved on, is refused and revokes nothing', { skip }, () => {
+  assert.equal(rotate('rt-x', 'client-chatgpt', 'at-x2', 'rt-x2').out, `rotated|${A}`);
+  const res = rotate('rt-a-legacy', 'client-chatgpt', 'at-x3', 'rt-x3');
+  assert.ok(res.ok, res.err);
   assert.equal(res.out, `retried|${A}`);
-  assert.equal(admin(`select count(*) from public.oauth_tokens where refresh_hash = 'rt-a-1'`), '1');
+  assert.equal(admin(`select count(*) from public.oauth_tokens where refresh_hash = 'rt-x2'`), '1');
+  assert.equal(admin(`select count(*) from public.oauth_tokens where refresh_hash = 'rt-x3'`), '0');
 });
 
 test('a token presented again after that revokes its whole line, and nobody else\'s', { skip }, () => {
@@ -300,6 +321,28 @@ test('a grant unused past its lifetime is refused', { skip }, () => {
   `);
   assert.equal(rotate('rt-a-stale', 'client-chatgpt', 'at-s', 'rt-s').out, `expired|${A}`);
   assert.equal(admin(`select count(*) from public.oauth_tokens where refresh_hash in ('rt-a-stale', 'rt-s')`), '0');
+});
+
+/**
+ * RFC 6749 §4.1.2: a code presented after it was spent means someone else has
+ * a copy, so the grant issued from it is revoked rather than only the second
+ * request refused.
+ */
+test('an authorization code presented again revokes the grant issued from it', { skip }, () => {
+  admin(`
+    insert into public.oauth_codes (code_hash, client_id, user_id, redirect_uri, code_challenge, scope, expires_at)
+    values ('code-a', 'client-claude', '${A}', 'https://claude.ai/api/mcp/auth_callback', 'challenge', 'mcp', now() + interval '5 minutes');
+  `);
+  const redeem = () => admin(`select count(*) from public.redeem_oauth_code('code-a', 'client-claude')`);
+
+  assert.equal(redeem(), '1');
+  admin(`select public.issue_from_code('code-a', 'client-claude', '${A}', 'at-c', 'rt-c', now() + interval '1 hour')`);
+  assert.equal(admin(`select public.resolve_oauth_token('at-c')`), A);
+
+  assert.equal(redeem(), '0');
+  assert.equal(admin(`select count(*) from public.oauth_tokens where refresh_hash = 'rt-c'`), '0');
+  assert.equal(admin(`select count(*) from public.oauth_tokens where refresh_hash = 'rt-b-legacy'`), '1');
+  assert.equal(admin(`select count(*) from public.redeem_oauth_code('code-unknown', 'client-claude')`), '0');
 });
 
 /**

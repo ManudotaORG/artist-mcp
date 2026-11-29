@@ -116,6 +116,32 @@ export const POST = async (request: Request): Promise<Response> => {
       return oauthError('invalid_grant', 'The code_verifier does not match the challenge.');
     }
 
+    // Issued through a function that also records which grant this code made,
+    // so the code presented again revokes it (20261129130000). The plain
+    // insert below is the same PGRST202 fallback as the refresh path, for the
+    // window before that migration is applied.
+    const accessToken = newSecret('at');
+    const refreshToken = newSecret('rt');
+    const linked = await db.rpc('issue_from_code', {
+      p_code_hash: hash(code),
+      p_client_id: clientId,
+      p_user_id: row.user_id as string,
+      p_token_hash: hash(accessToken),
+      p_refresh_hash: hash(refreshToken),
+      p_access_expires_at: new Date(Date.now() + TOKEN_TTL_MS).toISOString(),
+    });
+    if (linked.error?.code !== 'PGRST202') {
+      return linked.error
+        ? oauthError('server_error', 'Could not issue a token.', 500)
+        : json({
+            access_token: accessToken,
+            token_type: 'Bearer',
+            expires_in: Math.floor(TOKEN_TTL_MS / 1000),
+            refresh_token: refreshToken,
+            scope: SCOPE,
+          });
+    }
+
     const issued = await issue(row.user_id as string, clientId);
     return issued === null
       ? oauthError('server_error', 'Could not issue a token.', 500)

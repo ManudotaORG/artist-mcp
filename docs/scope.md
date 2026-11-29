@@ -403,7 +403,9 @@ package, before being triaged. Order is the agreed priority.
   from when it is applied, and code that does not know the column still sets
   it); rotation in one function, so a failure leaves the old token valid;
   a rotated token replayed after two minutes revokes its whole line, one
-  replayed sooner is refused as a retry and revokes nothing; the last
+  replayed sooner gets a fresh pair if what it was exchanged for is unused (a
+  lost response) and is refused otherwise, revoking nothing; a replayed
+  authorization code revokes the grant issued from it; the last
   disconnect revokes every app; and a Connected apps list with REVOKE on the
   dashboard. The token route falls back to the old path while the function is
   missing, so deploying code before the migration locks nobody out.
@@ -413,7 +415,9 @@ package, before being triaged. Order is the agreed priority.
   accepting each access token; a retry refused with the live token still
   working; a late replay revoking the grant (401 after) and logging it; revoke
   from the dashboard ending the client's next refresh. Not ticked: not applied
-  to production, and not yet seen with ChatGPT's own client.
+  to production, and not yet seen with ChatGPT's own client. The lifetime has
+  no absolute cap, an accepted risk recorded in
+  [0025](decisions/0025-oauth-grant-lifecycle.md).
 
 - [ ] **1 and 9. The browser roles could write the custody tables, and no test
   could see it.** A `for all to authenticated` policy plus Supabase's default
