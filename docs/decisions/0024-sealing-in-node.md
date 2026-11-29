@@ -1,6 +1,8 @@
 # 0024 — Encrypt in Node, and make credentials unforgeable without an app secret
 
-Status: **proposed 2026-11-29, for the owner's decision. Nothing built.**
+Status: **proposed 2026-11-29; the open questions answered the same day** (see the
+end). Phase 1 is now the HMAC on credentials alone, plus dropping `mcp_keys`.
+Nothing built.
 Prompted by findings 6 and 8 of the 2026-11-29 adversarial review (recorded in
 [scope.md](../scope.md)), and by two reproductions made while sizing them that
 show the review understated the problem.
@@ -161,7 +163,21 @@ package must not import from `apps/web`.
 - Production after the sweep: count rows still in legacy form; expect zero
   before phase 3.
 
-## Open questions for the owner
+## Open questions for the owner, answered 2026-11-29
+
+Answered by the owner with the reviewer, who agreed with the diagnosis and
+added that the swap only becomes a separate attack once minting is closed, so
+the HMAC and the associated data belong to one design:
+
+1. **The HMAC first, on its own.** It closes the worst path, a service-role key
+   impersonating any user, and it is the smallest piece. Sealing in Node (A and
+   C) follows.
+2. **Drop `mcp_keys`.** None of its 4 rows was used after 2026-08-24.
+3. **Derive the pepper** with HKDF from one master key, with a distinct label
+   per purpose and the key id in the ring. Both secrets live in the same Vercel
+   environment, so a separate pepper adds little and complicates rotation.
+
+The questions as first asked:
 
 1. Build all three phases, or start with B alone (the HMAC)? B is what closes
    the service-role path, and it is the smallest piece.
