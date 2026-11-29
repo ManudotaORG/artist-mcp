@@ -397,7 +397,23 @@ package, before being triaged. Order is the agreed priority.
 
 - [ ] **3. OAuth grants are never revoked.** Refresh tokens have no lifetime, a
   disconnect leaves them in `oauth_tokens`, nothing can revoke one, and a failed
-  `issue()` after the old refresh row is deleted loses the grant.
+  `issue()` after the old refresh row is deleted loses the grant. Built in
+  `20261129130000`, under the rule that no grant in use may be cut off: a
+  sliding 180-day lifetime from a column default (existing grants get theirs
+  from when it is applied, and code that does not know the column still sets
+  it); rotation in one function, so a failure leaves the old token valid;
+  a rotated token replayed after two minutes revokes its whole line, one
+  replayed sooner is refused as a retry and revokes nothing; the last
+  disconnect revokes every app; and a Connected apps list with REVOKE on the
+  dashboard. The token route falls back to the old path while the function is
+  missing, so deploying code before the migration locks nobody out.
+  `db-privileges.test.mjs` covers each case against a real Postgres. Verified
+  end to end on a local Supabase stack: a grant issued and refreshed before the
+  migration, then refreshed through the new path after it, `/api/mcp`
+  accepting each access token; a retry refused with the live token still
+  working; a late replay revoking the grant (401 after) and logging it; revoke
+  from the dashboard ending the client's next refresh. Not ticked: not applied
+  to production, and not yet seen with ChatGPT's own client.
 
 - [ ] **1 and 9. The browser roles could write the custody tables, and no test
   could see it.** A `for all to authenticated` policy plus Supabase's default
