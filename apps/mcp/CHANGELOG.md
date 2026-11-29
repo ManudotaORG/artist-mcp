@@ -1,5 +1,19 @@
 # Changelog
 
+## [4.1.0](https://github.com/ManudotaORG/artist-mcp/compare/artist-mcp-v4.0.0...artist-mcp-v4.1.0) (2026-11-29)
+
+
+### Features
+
+* **mcp:** tell clients which tools read, add or can destroy ([7f45b07](https://github.com/ManudotaORG/artist-mcp/commit/7f45b071bc9099363e51aa4aab32ca7c8b5cf7df))
+* **mcp:** tell clients which tools read, add or can destroy ([4904e49](https://github.com/ManudotaORG/artist-mcp/commit/4904e49d90732230eecc27b544df0e4854101c69))
+
+
+### Bug Fixes
+
+* **calendar:** refuse invitations and series on reschedule too ([006fd0c](https://github.com/ManudotaORG/artist-mcp/commit/006fd0ca23d0fc1bc9d6bdbb5bae4fd18a0412d2))
+* **calendar:** refuse invitations and series on reschedule too ([856b912](https://github.com/ManudotaORG/artist-mcp/commit/856b9120265599335f0481b65b2552da701ea3a9))
+
 ## [4.0.0](https://github.com/ManudotaORG/artist-mcp/compare/artist-mcp-v3.0.0...artist-mcp-v4.0.0) (2026-11-28)
 
 
