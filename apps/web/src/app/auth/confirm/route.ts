@@ -4,21 +4,12 @@ import { getSiteUrl } from '@/lib/siteUrl';
 import { supabaseServer } from '@/lib/supabase/server';
 
 /**
- * Where the magic link lands. Verifies the token and sets the session cookie.
- *
- * Two shapes arrive here depending on the email template:
- *   ?code=...        Supabase's default template, which routes through its own
- *                    /auth/v1/verify and hands back a PKCE code.
- *   ?token_hash=...  a custom template using {{ .TokenHash }}.
- * Both are supported so this works whichever template the project has.
+ * Where the magic link lands: verifies the token and sets the session. Accepts
+ * `?code=` (Supabase's default template) and `?token_hash=` (a custom one).
  */
 /**
- * Where to go after a successful sign-in.
- *
- * Only a path on this site, and never one starting with `//`, which a browser
- * reads as protocol-relative and would send the freshly created session to
- * someone else's domain. An open redirect here would hand a signed-in session
- * to whoever crafted the link — the one thing a sign-in flow must not do.
+ * Only a path on this site, never one starting with `//`, which a browser reads
+ * as another domain.
  */
 const safeNext = (value: string | null): string => {
   if (value === null) return '/';

@@ -20,7 +20,7 @@
  *      per product?
  *   5. Is there any way to read an attachment's contents?
  *
- * Deliberately standalone, like spike-pkce.mjs: no imports from apps/mcp/src.
+ * Deliberately standalone: no imports from apps/mcp/src.
  * The MCP SDK client is borrowed from apps/mcp/node_modules because it is
  * already installed there; nothing in apps/mcp changes.
  *

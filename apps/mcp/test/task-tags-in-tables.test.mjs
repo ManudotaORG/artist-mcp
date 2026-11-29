@@ -26,11 +26,11 @@ const AS_GRAPH_RETURNS_IT =
   '<table id="table:{x}{19}" style="border:1px solid;border-collapse:collapse">' +
   '<tr id="tr:{x}{57}">' +
   '<td id="td:{x}{81}" style="border:1px solid"><span data-tag="to-do">Kurt Weill lernen</span></td>' +
-  '<td id="td:{x}{83}" style="border:1px solid"><p>Ruben</p></td>' +
+  '<td id="td:{x}{83}" style="border:1px solid"><p>Rene</p></td>' +
   '</tr>' +
   '<tr id="tr:{x}{59}">' +
   '<td id="td:{x}{85}" style="border:1px solid"><span data-tag="to-do:completed">Rückreise entschieden</span></td>' +
-  '<td id="td:{x}{87}" style="border:1px solid"><p>Ruben</p></td>' +
+  '<td id="td:{x}{87}" style="border:1px solid"><p>Rene</p></td>' +
   '</tr></table>';
 
 test('a task tagged inside a table cell reads as a checkbox', () => {

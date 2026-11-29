@@ -9,25 +9,16 @@ import { dirname } from "node:path";
 export const ENTRY_NAME = "artist-notes";
 
 /**
- * The development and testing override, matching ARTIST_MCP_TOKENS and
- * ARTIST_MCP_AGENTS_DIR. Without it there is no way to exercise the commands
- * that read this file except against the developer's own Claude Desktop config,
- * which a test suite has no business touching.
+ * The development and testing override, like ARTIST_MCP_TOKENS and
+ * ARTIST_MCP_AGENTS_DIR, so tests never touch the developer's own Claude
+ * Desktop config.
  */
 /**
- * Where Claude Desktop keeps its config on Windows, which is not one place.
- *
- * A packaged install — the one that appears under `AppData\Local\Packages` —
- * has a **virtualised** `%APPDATA%`. Desktop reads
- * `…\Packages\Claude_<id>\LocalCache\Roaming\Claude\`, while this process
- * is an ordinary Node program whose `%APPDATA%` is the real `Roaming` folder.
- * Writing to the obvious path therefore produced two config files that were
- * each internally consistent and never the same one: `init` and `status` agreed
- * with each other about a grant that Claude Desktop had never seen.
- *
- * Found the hard way, and the symptom is maddening — every check passes and the
- * tools do not appear — so the packaged location wins when it exists rather
- * than being offered as a fallback.
+ * Where Claude Desktop keeps its config on Windows. A packaged install has a
+ * virtualised `%APPDATA%`: Desktop reads
+ * `…\Packages\Claude_<id>\LocalCache\Roaming\Claude\`, not the real `Roaming`
+ * folder this process sees. Writing the obvious path leaves a config Desktop
+ * never reads, so the packaged location wins when it exists.
  */
 export const windowsConfigPath = (home: string): string => {
   const roaming = process.env.APPDATA ?? join(home, "AppData", "Roaming");
@@ -77,8 +68,7 @@ export const configPath = (): string => {
     case "win32":
       return windowsConfigPath(home);
     default:
-      // Claude Desktop ships on macOS and Windows only; this keeps the error
-      // legible rather than writing a config nothing will ever read.
+      // Claude Desktop ships on macOS and Windows only.
       throw new Error(
         `Claude Desktop has no config location on ${platform()}. ` +
           "Install on macOS or Windows.",

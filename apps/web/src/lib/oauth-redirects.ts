@@ -1,23 +1,11 @@
 /**
- * Where an authorization code may be sent.
- *
- * Registration is open, as dynamic client registration has to be for the
- * connector clients to find this server on their own. Open registration with
- * any https redirect made the consent screen a phishing surface: anyone could
- * register a client called "ChatGPT" whose redirect was their own server, send
- * a signed-in musician the authorize link, and get a grant to their mail, notes
- * and calendar for one click. PKCE does not help — the attacker made the
- * challenge.
- *
- * So the redirect's host is what is trusted, not the name. The hosts are the
- * connector clients this deployment serves, and loopback for a client running
- * on the person's own machine, where a code cannot reach anyone else.
- * `OAUTH_REDIRECT_HOSTS` (comma-separated host names) replaces the list, so a
- * client that moves its callback is a configuration change and not a release.
- *
- * Checked at registration, on the consent page and again when the code is
- * issued, because a client registered before this existed is in the table.
- * No `@/` imports, so `scripts/oauth-redirects.test.mjs` can load it directly.
+ * Where an authorization code may be sent. Registration is open, so the
+ * redirect's host is what is trusted, not the client's name: otherwise anyone
+ * could register a client called "ChatGPT" with their own redirect. The hosts
+ * are the connector clients this deployment serves, plus loopback;
+ * `OAUTH_REDIRECT_HOSTS` replaces the list. Checked at registration, on the
+ * consent page and when the code is issued. No `@/` imports, so its test loads
+ * it directly.
  */
 
 /** ChatGPT's connector callback, and Claude's on both of its domains. */
@@ -43,10 +31,7 @@ const parsed = (value: unknown): URL | null => {
 };
 
 /**
- * Exact host match, never a suffix: `chatgpt.com.example.net` and
- * `evil.chatgpt.com` are both refused. A URL carrying credentials or a fragment
- * is refused too, the first because it makes the host hard for a person to
- * read, the second because RFC 6749 forbids it on a redirect URI.
+ * Exact host match, never a suffix. Credentials and fragments are refused too.
  */
 export const redirectHostAllowed = (
   value: unknown,

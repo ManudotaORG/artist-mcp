@@ -10,7 +10,7 @@ import { undoWrite } from '../dist/onenote-undo.js';
  * the log entries are the ones production records, and then undone against a
  * page that either still reads as written — undone — or has been touched since
  * — refused, with nothing sent. That second half is the whole safety of it: an
- * undo must never destroy an edit Ruben made after the tool wrote.
+ * undo must never destroy an edit the musician made after the tool wrote.
  */
 
 const G = 'f164914f-307c-40bc-ab6c-c53ac48610c0';
@@ -22,9 +22,9 @@ const header =
     .map((h) => `<td style="background-color:#efefef;border:1px solid"><span style="font-weight:bold">${h}</span></td>`)
     .join('') +
   '</tr>';
-const task = (text, { done = false, frist = 'UNKNOWN', status = 'UNKNOWN', who = 'Ruben' } = {}) =>
+const task = (text, { done = false, frist = 'UNKNOWN', status = 'UNKNOWN', who = 'Rene' } = {}) =>
   `<tr>${td(`<span data-tag="${done ? 'to-do:completed' : 'to-do'}">${text}</span>`)}${td(who)}${td(frist)}${td(status)}</tr>`;
-const base = [task('Arrangements fertigstellen', { status: 'OFFEN' }), task('Programm an Cornelia', { done: true, status: 'ERLEDIGT' })];
+const base = [task('Arrangements fertigstellen', { status: 'OFFEN' }), task('Programm an Clara', { done: true, status: 'ERLEDIGT' })];
 const table = (rows) => `<table id="${TABLE_ID}" style="border:1px solid;border-collapse:collapse">${header}${rows.join('')}</table>`;
 const page = (body) => `<html><head><title>CL</title></head><body><div id="div:{${G}}{1}">${body}</div></body></html>`;
 
@@ -94,7 +94,7 @@ test('an added row that still reads as written is removed, and every other row k
   assert.equal(n.sent[0].headers['if-match'], 'W/"3"');
   assert.doesNotMatch(content, /Probenplan/, 'the added row is gone');
   assert.match(content, /<p data-tag="to-do">Arrangements fertigstellen<\/p>/);
-  assert.match(content, /<p data-tag="to-do:completed">Programm an Cornelia<\/p>/, 'an existing tick, carried');
+  assert.match(content, /<p data-tag="to-do:completed">Programm an Clara<\/p>/, 'an existing tick, carried');
   assert.equal(result.verified, true);
   assert.match(result.note, /Removed the row this tool added/);
   const undo = l.lines.filter((x) => x.operation === 'undo_append_table_row');
@@ -102,7 +102,7 @@ test('an added row that still reads as written is removed, and every other row k
   assert.equal(JSON.parse(undo[0].wrote).undoes, id);
 });
 
-test('an added row Ruben has since ticked or edited is not removed', async () => {
+test('an added row the musician has since ticked or edited is not removed', async () => {
   for (const touched of [
     task(NEW.replace('„', '&#8222;'), { frist: '15.12.2026', who: 'UNKNOWN', done: true }),
     task(NEW.replace('„', '&#8222;'), { frist: '20.12.2026', who: 'UNKNOWN' }),
@@ -145,15 +145,15 @@ test('a changed row that still reads as the change left it is put back', async (
   const result = await withFetch(n.fetchImpl, () => undoWrite('t', { write_id: id }, l.record, l.readLog));
   const content = n.sent[0].body[0].content;
   assert.match(content, /<p data-tag="to-do">Vertrag zur&#252;cksenden<\/p>/, 'the tick taken back');
-  assert.match(content, /<p data-tag="to-do:completed">Programm an Cornelia<\/p>/, 'another tick, kept');
+  assert.match(content, /<p data-tag="to-do:completed">Programm an Clara<\/p>/, 'another tick, kept');
   assert.equal(result.verified, true);
   assert.match(result.note, /Put the row back as it was/);
 });
 
-test('a changed row Ruben has edited since is not put back', async () => {
+test('a changed row the musician has edited since is not put back', async () => {
   const l = log();
   const id = await tickRow(l);
-  // Ruben changed the Frist after the tool ticked it.
+  // the musician changed the Frist after the tool ticked it.
   const edited = page(table([...base, task('Vertrag zur&#252;cksenden', { done: true, status: 'ERLEDIGT', frist: '01.12.2026' })]));
   const n = notebook(edited);
   await withFetch(n.fetchImpl, () =>

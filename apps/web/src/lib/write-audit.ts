@@ -1,10 +1,4 @@
-/**
- * Where a hosted write is recorded.
- *
- * Bound to one user, like `hostedTokens`, so a dispatcher built from it cannot
- * record against another account even by mistake — there is no argument that
- * would express it.
- */
+/** Where a hosted write is recorded, bound to one user like `hostedTokens`. */
 
 import { supabaseAdmin } from '@/lib/supabase/admin';
 import { UnrecordedWriteError } from '@manudota/artist-mcp/audit';
@@ -13,11 +7,8 @@ import type { RecordWrite, WrittenRecord } from '@manudota/artist-mcp/audit';
 export const hostedAudit =
   (userId: string): RecordWrite =>
   async (entry) => {
-    // Swallowed deliberately, exactly as the local sink does. The event exists
-    // in the calendar by the time this runs, and throwing would report a
-    // successful write as a failure — the one outcome guaranteed to make
-    // someone create it a second time. Logged instead, where it is at least
-    // recoverable from the platform's own logs.
+    // Swallowed, as the local sink does: the write already happened, and
+    // reporting it as failed invites a second one.
     try {
       const { error } = await supabaseAdmin().rpc('record_write', {
         p_user_id: userId,
@@ -25,10 +16,7 @@ export const hostedAudit =
         p_summary: entry.summary,
         p_target: entry.target,
         p_source_page: entry.source_page ?? null,
-        // The only copy of what a replaced element said. Dropping it here
-        // would leave the hosted service accepting a destructive OneNote edit
-        // and discarding its undo — not a weaker recovery than the local one,
-        // but none. See docs/decisions/0004-onenote-page-maintenance.md.
+        // The only copy of what a replaced element said: the undo. See 0004.
         p_pre_image: entry.pre_image ?? null,
         // Two-phase recording (0018): absent on writes recorded the old way.
         p_write_id: entry.write_id ?? null,
@@ -37,10 +25,8 @@ export const hostedAudit =
       });
       if (error) throw new Error(error.message);
     } catch (err) {
-      // A pending row is the undo, recorded before the write it protects. If it
-      // cannot be kept, the write must not happen — the same rule as the local
-      // sink, and the opposite of a completed write, whose failure to record is
-      // swallowed below because the write is already done.
+      // A pending row must be kept before the write, or the write does not
+      // happen.
       if (entry.status === 'pending') {
         throw new UnrecordedWriteError(
           `Nothing was written: the record that would let this change be undone could not ` +
@@ -56,8 +42,7 @@ export const hostedAudit =
 
 /**
  * One user's write log, newest first: what an undo reads (0018). Bound to one
- * user the same way `hostedAudit` is, so a reader built for one account cannot
- * read another's — there is no argument that would express it.
+ * user.
  */
 export const hostedWriteLog =
   (userId: string) =>

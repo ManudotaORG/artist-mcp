@@ -19,17 +19,10 @@ import {
 } from '@/lib/task-view-model';
 
 /**
- * The task view itself, from a built snapshot (0020). A server component with
- * no state of its own: the refresh, "Gesehen" and notebook controls are passed
- * in, so the same screen renders signed in and in the local preview.
- *
- * Phone first and compact: one line per task that opens on a tap to show the
- * rest of its row, projects that open the same way, the views as a row of
- * tabs that scrolls sideways. Everything that explains rather than lists sits
- * at the bottom, except a warning that something was not read, which stays at
- * the top because it changes what the list means. Marks are said in words,
- * never by colour alone. Open and closed is the browser's own `<details>`, so
- * none of it needs script.
+ * The task view from a built snapshot (0020): a server component with no state
+ * of its own, phone first. Explanations sit at the bottom, except a warning
+ * that something was not read. Marks are said in words, never by colour alone,
+ * and open and closed is `<details>`, so none of it needs script.
  */
 
 type ProjectSectionProps = {

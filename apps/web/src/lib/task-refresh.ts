@@ -1,17 +1,8 @@
 /**
- * One notebook's CL Aufgaben pages, read through the dispatcher (0020).
- *
- * Takes the dispatcher's `call` rather than building one, so the hosted refresh
- * hands in a dispatcher bound to one user — their tokens, their pacing key,
- * their read budget — and the tests hand in a stub. Reads only: nothing here
- * names a write operation, and the dispatcher's operation table is what would
- * refuse one if it did.
- *
- * Which page is a section's CL Aufgaben page is decided by `pickTaskPages`, the
- * same rule `map_notes` uses in tasks mode, and what a task on it is by
- * `pageTasks`, inside the `map_notes` operation. Neither is restated here.
- *
- * No `@/` imports, so the node tests in `scripts/` run this directly.
+ * One notebook's CL Aufgaben pages, read through a dispatcher bound to one user
+ * (0020). Reads only. Which page is a section's task page is `pickTaskPages`,
+ * and what a task is is `pageTasks`; neither is restated. No `@/` imports, so
+ * the node tests run this directly.
  */
 import type { PageTasks } from '@manudota/artist-mcp/tasks';
 import { pickTaskPages } from '@manudota/artist-mcp/task-pages';
@@ -65,11 +56,8 @@ const same = (a: string | null | undefined, b: string) =>
 
 /**
  * Step one for a notebook: its sections, and the CL Aufgaben page in each that
- * changed (all of them without `since`). Reads no page.
- *
- * Separate from reading because one function cannot always do both: on
- * 2026-11-23 a throttled listing of 2026-27 took 22 s, and the pages read in the
- * same request were given 5.
+ * changed. Reads no page: a throttled listing can take most of a request's
+ * budget.
  */
 export const listNotebookTasks = async (
   call: Call,

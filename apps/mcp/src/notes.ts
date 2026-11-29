@@ -1,11 +1,4 @@
-/**
- * OneNote: the working unit. One page is one unit of work, and everything the
- * agent pack does rests on that.
- *
- * Ported from the edge function unchanged in behaviour, including the section
- * enumeration below, which exists for a reason that is not obvious from the
- * code alone.
- */
+/** OneNote: the working unit. One page is one unit of work. */
 
 import { createHash } from 'node:crypto';
 import { MAX_TEXT_CHARS } from './attachments.js';
@@ -15,22 +8,9 @@ import { pageResources, type PageResource } from './page-attachments.js';
 import { editablePartsFrom, type EditablePart } from './onenote-patch.js';
 
 /**
- * A short value proving a caller has actually seen this account's notebook list.
- *
- * The gate it serves used to be a module-level boolean — "has anything listed
- * the notebooks yet" — which is a fair approximation of one CLI session and
- * nonsense on hosted, where every request may land on a different instance and
- * the flag is shared by every user on the one it lands on. It refused real
- * selections on a cold instance and admitted unseen ones on a warm one.
- *
- * Derived from the notebook names rather than stored, so it needs no session
- * and no shared storage: the same account yields the same key on any instance,
- * a client that never saw the list cannot produce it, and a key from an account
- * with different notebooks does not match. It is not a secret and does not need
- * to be — it proves the list was seen, nothing more.
- *
- * Order and case are normalised so the key does not change when Graph returns
- * the same notebooks in a different order.
+ * A key derived from this account's notebook names, order and case normalised,
+ * so a notebook choice can be checked against the list on any instance without
+ * shared state. Not a secret.
  */
 export const notebookKeyFor = (names: readonly string[]): string =>
   createHash('sha256')
@@ -62,15 +42,13 @@ export type NoteSummary = {
   notebook: string | null;
   last_modified: string | null;
   /**
-   * Whether `last_modified` is known to be the creation date rather than a
-   * modification date. See `pageDatesAreCreationDates`.
+   * Whether `last_modified` is the creation date rather than a modification
+   * date (see `pageDatesAreCreationDates`).
    */
   date_is_creation?: boolean;
   /**
-   * Where the page opens, as Graph gives it on the listing: in OneNote on the
-   * web, and in the OneNote app (`onenote:` scheme). A page link cannot be
-   * built from its id, and these come on a request made anyway. Set only when
-   * Graph returned them. See 0020, where every task links to its page.
+   * Where the page opens, on the web and in the app (`onenote:`), as the
+   * listing gives it; a link cannot be built from an id.
    */
   web_url?: string;
   client_url?: string;
@@ -86,30 +64,12 @@ export type SectionSummary = {
 };
 
 /**
- * Whether this account reports page modification times at all.
- *
- * Microsoft returns each page's creation date in `lastModifiedDateTime` on some
- * storage clusters — measured at 164 pages out of 164 on one account, and
- * confirmed by three independent public reports. It is not universal, it is not
- * documented, and it has been fixed once before and come back, so it cannot be
- * assumed in either direction at build time. See #122.
- *
- * The test is a contradiction the data exhibits, not a heuristic: if a section
- * changed more recently than every page it contains, then something in it
- * changed and no page reported it. One such section is proof. A healthy account
- * cannot produce that, because a section's timestamp moves only when something
- * inside it does.
- *
- * Deliberately not "are all pages frozen". A page whose modified date equals its
- * creation date is ambiguous — on a healthy account that honestly means "created
- * and never edited" — and one public report describes an account where title
- * edits propagate while body edits do not. A frozen-ratio test would call that
- * account healthy and then silently miss every body edit, which is this bug
- * wearing a detector. The contradiction test catches a partially broken field as
- * readily as a completely dead one.
- *
- * Recomputed per call, from data already fetched, so it heals itself if the
- * regression is fixed and re-arms if it returns.
+ * Whether this account reports page modification times at all. On some storage
+ * clusters Graph returns the creation date in `lastModifiedDateTime`,
+ * undocumented and not universal. Detected by contradiction: a section that
+ * changed more recently than every page in it proves page dates are frozen. A
+ * page whose dates are equal is ambiguous, so it proves nothing. Recomputed per
+ * call.
  */
 export const pageDatesAreCreationDates = (
   sections: readonly { last_modified: string | null }[],
@@ -124,9 +84,8 @@ export const pageDatesAreCreationDates = (
   });
 
 /**
- * OneNote nests deeply and emits entities for accented characters, so the raw
- * content is unreadable as prose without this. Order matters in two places, and
- * both are marked.
+ * OneNote nests deeply and emits entities for accented characters. Order
+ * matters in two places, both marked.
  */
 export const htmlToText = (html: string): string =>
   html
@@ -134,19 +93,10 @@ export const htmlToText = (html: string): string =>
     .replace(/<(script|style)[\s\S]*?<\/\1>/gi, '')
     .replace(/<br\s*\/?>/gi, '\n')
     .replace(/<\/(p|div|li|h[1-6]|tr)>/gi, '\n')
-    // A to-do tag is an attribute on the element, so it dies with the tag strip
-    // below unless it is turned into text first. Above the <li> rule too: that
-    // rule rewrites the opening tag, attribute and all.
-    //
-    // `span` is here because OneNote moves the tag there. A cell written as
-    // `<td><p data-tag="to-do">…</p></td>` comes back as
-    // `<td><span data-tag="to-do">…</span></td>` — the paragraph is gone and
-    // the tag is on the span. Matching only p and li meant every task inside a
-    // table read as untagged, so a page whose tasks live in an Aufgaben table
-    // reported none of them done however many were ticked. Found by writing
-    // twelve tags, reading the page back, and concluding from clean text that
-    // the write had failed; the tags were there and the reader could not see
-    // them.
+    // A to-do tag is an attribute, so it is turned into text before the tag
+    // strip below, and above the <li> rule, which rewrites the opening tag.
+    // `span` because OneNote moves a tag sent on `<p>` inside a cell onto a
+    // `<span>`.
     .replace(/<(p|li|span)[^>]*data-tag="[^"]*\bto-do:completed\b[^"]*"[^>]*>/gi, '$&[x] ')
     .replace(/<(p|li|span)[^>]*data-tag="[^"]*\bto-do\b(?!:)[^"]*"[^>]*>/gi, '$&[ ] ')
     .replace(/<li[^>]*>/gi, '- ')
@@ -156,12 +106,9 @@ export const htmlToText = (html: string): string =>
     .replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n)))
     .replace(/&#x([0-9a-f]+);/gi, (_, n) => String.fromCodePoint(parseInt(n, 16)))
     .replace(/&nbsp;/g, ' ')
-    // U+FFFC marks where OneNote anchored an embedded object. A space, not a
-    // name: the character says only that something sat here, and the page it
-    // was found on has the anchor in one paragraph and the image itself well
-    // below, so naming it would invite a link to an entry in `attachments`
-    // that cannot be verified. Not deleted either -- it falls between two
-    // words, and dropping it runs them together. See issue #70.
+    // U+FFFC marks an embedded object's anchor: replaced by a space, not
+    // deleted (it falls between two words) and not named (the anchor is not
+    // where the object is).
     .replace(/\uFFFC/g, ' ')
     .replace(/&lt;/g, '<')
     .replace(/&gt;/g, '>')
@@ -177,10 +124,8 @@ export const htmlToText = (html: string): string =>
     .trim();
 
 /**
- * Every section on the account, with what both listings need from it.
- *
- * lastModifiedDateTime is what the creation-date detector reads, and it is the
- * field that actually tracks change — unlike the one on a page.
+ * Every section on the account. Its lastModifiedDateTime tracks change; a
+ * page's may not.
  */
 const SECTIONS_PATH = '/me/onenote/sections';
 const SECTIONS_PER_PAGE = 100;
@@ -188,27 +133,17 @@ const SECTIONS_PER_PAGE = 100;
 const MAX_SECTION_PAGES = 50;
 
 /**
- * Every section on the account, or, given a notebook id, every section in that
- * notebook.
- *
- * The narrowed form filters the account-wide listing rather than asking the
- * notebook (`/notebooks/{id}/sections`), which is faster but returns only the
- * sections directly under it: a section inside a section group would be
- * missing, and a missing section reads as one that does not exist. Every
- * section carries its `parentNotebook`, grouped or not. See 0016.
+ * Every section on the account, or in one notebook. The narrowed form filters
+ * the account-wide listing: `/notebooks/{id}/sections` omits sections inside a
+ * section group.
  */
 const fetchSections = async (token: string, notebookId?: string): Promise<OneNoteSection[]> => {
   const filter =
     notebookId === undefined
       ? ''
       : `&$filter=${encodeURIComponent(`parentNotebook/id eq '${notebookId}'`)}`;
-  // Every page of the listing, not the first. Graph returns at most 100
-  // sections a response, and on this endpoint it sends NO @odata.nextLink for
-  // the rest — measured on 2026-09-15 against a 101-section account: `$top=100`
-  // gave 100 and no link, `$top=100&$skip=100` gave the missing one. Reading
-  // only the first response made every section past the hundredth invisible to
-  // every tool, answered as "no section is named" with nothing to say the list
-  // was cut. So it pages with $skip until a response comes back short.
+  // Paged with $skip until a response comes back short: this endpoint returns
+  // at most 100 sections and sends no @odata.nextLink for the rest.
   const sections: OneNoteSection[] = [];
   for (let page = 0; ; page++) {
     if (page === MAX_SECTION_PAGES) {
@@ -228,23 +163,9 @@ const fetchSections = async (token: string, notebookId?: string): Promise<OneNot
 };
 
 /**
- * Which notebooks this account has, and nothing else.
- *
- * One Graph request. `listNotes` answers the same question as a side effect of
- * fetching every page of every section — a hundred requests on an organised
- * account — and the notebook question is asked far more often than the page
- * one: every call that has to ask "which notebook?" paid for the pages of all
- * of them to print a list of names.
- *
- * That is what was throttling the account. Graph refused with 20166, "the app
- * has issued too many requests on behalf of this user", against a listing whose
- * answer was already contained in the single request that starts it, since
- * `parentNotebook` expands inline on the sections call.
- *
- * Counted in sections rather than pages, because a page count is exactly the
- * thing that cannot be known without the hundred requests. A number that costs
- * a hundred requests to be slightly more familiar is not worth it, and the
- * count is only there to help the user recognise which notebook is which.
+ * Which notebooks this account has: one Graph request, since `parentNotebook`
+ * expands inline on the sections call. Counted in sections, not pages, because
+ * a page count costs a request per section.
  */
 /** Notebook names and ids, without their sections. Paged like the sections are. */
 const fetchNotebooks = async (token: string): Promise<{ id: string; name: string }[]> => {
@@ -272,21 +193,10 @@ const fetchNotebooks = async (token: string): Promise<{ id: string; name: string
 };
 
 /**
- * Which notebooks this account has — and, given one by name, only that
- * notebook's sections.
- *
- * Without a name this lists every section on the account, because the notebook
- * question shows a section count per notebook. That is one request per hundred
- * sections, made one after another: five on a 429-section account, about 23 s
- * measured on hosted on 2026-11-21, paid before any work by every call that
- * names a notebook. So a named notebook costs its names and its own sections
- * instead — two requests whatever the account's size (0016).
- *
- * `scoped` says which happened. Both paths return the same `notebook_key`, from
- * the notebook listing's names (see `keyFor`). A caller that cannot prove its
- * key, such as one issued before that was so, asks again without a name. A name
- * matching no notebook, or more than one, takes the full path here, so it is
- * answered exactly as before.
+ * Which notebooks this account has and, given one by name, only that notebook's
+ * sections: two requests whatever the account's size (0016). `scoped` says
+ * which happened; both return the same `notebook_key`. A name matching no
+ * notebook, or several, takes the full path.
  */
 export const listNotebooks = async (
   token: string,
@@ -314,10 +224,8 @@ export const listNotebooks = async (
     }
   }
 
-  // The sections are the same request listNotes needs, with the same fields,
-  // so a caller that asks for notebooks and then for pages can hand this back
-  // instead of paying for it twice. The names come alongside, in parallel, so
-  // the key is derived from the same list on both paths.
+  // The same sections request listNotes needs, so a caller can hand it back
+  // instead of paying twice.
   const [named, sections] = await Promise.all([fetchNotebooks(token), fetchSections(token)]);
 
   const counts = new Map<string, number>();
@@ -327,9 +235,8 @@ export const listNotebooks = async (
     counts.set(name, (counts.get(name) ?? 0) + 1);
   }
 
-  // Every notebook either listing knows, so nothing is hidden: an empty one
-  // shows with no sections, and one only the section listing shows is still
-  // shown. The key comes from the notebook listing alone, whatever is shown.
+  // Every notebook either listing knows, so an empty one still shows. The key
+  // comes from the notebook listing alone.
   const names = [...new Set([...named.map((n) => n.name), ...counts.keys()])];
   return {
     notebooks: names.map((name) => ({ name, sections: counts.get(name) ?? 0 })),
@@ -339,26 +246,16 @@ export const listNotebooks = async (
 };
 
 /**
- * The notebook_key, from the notebook listing's names and nothing else.
- *
- * It was derived from the notebooks the section listing shows, and the narrow
- * path (0016) derived it from the notebook listing. The two differ wherever a
- * notebook has no sections, so on hosted, on 2026-11-21, every narrow call failed
- * its own key and fell back to the full listing. That cost the old 23 s plus the
- * narrow requests on top: the map was left 7 s instead of 12. One source for
- * both paths makes them agree by construction.
+ * The notebook_key, from the notebook listing's names alone, so both paths
+ * agree.
  */
 const keyFor = (named: readonly { name: string }[]): string =>
   notebookKeyFor([...new Set(named.map((n) => n.name))]);
 
 /**
- * `/me/onenote/pages` looks like the obvious call and works right up until the
- * account has too many sections, at which point Graph fails the whole request
- * with error 20266 and tells you to page per section instead. Organised
- * notebooks hit this, so sections are enumerated first and their pages fetched
- * one section at a time. The notebook name comes along for free.
- *
- * Do not "simplify" this back to the single call.
+ * Not `/me/onenote/pages`: on an account with many sections Graph fails the
+ * whole request with 20266. Sections are enumerated and their pages fetched per
+ * section. Do not "simplify" this back.
  */
 /** How a section name is compared: case and whitespace runs ignored, nothing else. */
 export const sectionKey = (name: string): string => name.trim().replace(/\s+/g, ' ').toLowerCase();
@@ -380,9 +277,8 @@ export const listNotes = async (
   /** Whether `last_modified` on every page is really its creation date. */
   page_dates_are_creation_dates: boolean;
   /**
-   * Every section on the account, by name, when `section` narrowed the walk.
-   * The pages of the others were never fetched, so they carry no count — but a
-   * name that matched nothing still needs something to be compared against.
+   * Every section on the account, by name, when `section` narrowed the walk, so
+   * a name that matched nothing can be compared against something.
    */
   all_sections?: { name: string; notebook: string | null }[];
   /** Sections `since` left unlisted, because nothing in them changed after it. */
@@ -400,17 +296,10 @@ export const listNotes = async (
 
   const valid = sections.filter((s) => typeof s.id === 'string' && ONENOTE_ID.test(s.id));
 
-  // Narrowed before the fan-out, which is the whole saving: one section's pages
-  // instead of every section's. Matched on the whole name, not a substring —
-  // "BCW" would otherwise walk every BCW project and hand back a page from the
-  // wrong one, and the update flow needs exactly one page.
-  //
-  // Runs of whitespace count as one space: a real section is named
-  // "BCW  Klagenfurt 03.07.2027 Vidala", and nobody types the second space.
+  // Narrowed before the fan-out. Matched on the whole name, not a substring,
+  // with runs of whitespace as one space.
   const wanted = section === undefined ? undefined : sectionKey(section);
-  // A chosen notebook narrows the walk the same way, before any page is
-  // fetched. Filtering afterwards is what made a map of one 28-section
-  // notebook pay for all 56 sections on the account.
+  // A chosen notebook narrows the walk before any page is fetched.
   const inNotebook = notebook?.trim().toLowerCase();
   const inScope = valid.filter(
     (s) =>
@@ -418,18 +307,9 @@ export const listNotes = async (
       (inNotebook === undefined || (s.parentNotebook?.displayName ?? '').trim().toLowerCase() === inNotebook),
   );
 
-  // `since` narrows the walk too, by the section's own timestamp. A section's
-  // timestamp moves when any page inside it is edited, added, moved or removed
-  // — the control is recorded on `narrowSections` — so a section dated before
-  // the cutoff holds no page that changed after it, and listing its pages buys
-  // nothing a `since` answer can use. On the season notebooks that is most of
-  // the cost: 46 section listings and then whatever is read from them, against
-  // OneNote's 400 requests an hour.
-  //
-  // Two things are deliberately left alone. A section with no usable date is
-  // listed, because nothing shows it unchanged. And a named `section` is never
-  // filtered: it is one listing either way, and an unchanged section returned
-  // as empty would read as a section that does not exist.
+  // `since` narrows the walk by each section's own timestamp, which moves when
+  // any page in it changes. A section with no usable date is listed, and a
+  // named `section` is never filtered.
   const cutoff = since === undefined || wanted !== undefined ? undefined : parseSince(since);
   const usable =
     cutoff === undefined
@@ -441,18 +321,15 @@ export const listNotes = async (
   unchanged = inScope.length - usable.length;
   sectionCount = usable.length;
 
-  // Batched: one round trip per twenty sections instead of one per section.
-  // See graphBatchGet for the measurements. A section that fails fails the
-  // listing, as it did when each was its own request — a partial page list
-  // read as the whole notebook is the answer this file refuses to give.
+  // Batched, twenty sections a round trip. A section that fails fails the
+  // listing: a partial page list read as the whole notebook is the wrong
+  // answer.
   const listed = await graphBatchGet(
     usable.map(
       (section) =>
         `/me/onenote/sections/${section.id}/pages` +
-        // createdDateTime is selected only so the two can be compared. It
-        // costs nothing — the request is made either way.
-        // `links` for the same reason: where the page opens costs nothing here
-        // and cannot be worked out from the id later (0020).
+        // createdDateTime only so the two dates can be compared; `links`
+        // because where a page opens cannot be worked out from its id.
         `?$select=id,title,createdDateTime,lastModifiedDateTime,links&$top=${PAGE_LISTING_CAP}`,
     ),
     token,
@@ -515,13 +392,7 @@ export const listNotes = async (
     failure = err instanceof Error ? err.message : String(err);
     throw err;
   } finally {
-    // Logged in a `finally`, and that is the whole point of it.
-    //
-    // The survey's own line sat after its await, so a run that threw logged
-    // nothing — and a throttled listing throws HERE, before the survey is ever
-    // reached, which is why a failed map produced nineteen 429s and no
-    // evidence. A measurement that exists only when nothing went wrong
-    // measures the wrong runs.
+    // Logged in a `finally`, so a run that threw is measured too.
     console.warn(
       `[artist-mcp] list_notes sections=${sectionCount} ` +
         (unchanged > 0 ? `unchanged_skipped=${unchanged} ` : '') +
@@ -532,17 +403,9 @@ export const listNotes = async (
 };
 
 /**
- * The sections that changed within a window.
- *
- * The counterpart to `narrowNotes` for the case where page dates carry no
- * modification information. A section's timestamp does move when any single
- * page inside it is edited — tested with a control: one line added to one page
- * of a section untouched for eleven days moved that section and left its
- * siblings alone.
- *
- * So nothing goes undetected at this resolution. What is surrendered is which
- * page, and — because a section holds one timestamp — an older change masked by
- * a newer one in the same section.
+ * The sections that changed within a window, for accounts whose page dates
+ * carry no modification time. A section's timestamp moves when any page in it
+ * is edited; what is lost is which page.
  */
 export const narrowSections = <T extends { last_modified: string | null }>(
   sections: readonly T[],
@@ -567,16 +430,9 @@ export const narrowSections = <T extends { last_modified: string | null }>(
 };
 
 /**
- * Narrowing pages by their own dates happens here, after the walk. The walk
- * itself is narrowed by section dates first (see `listNotes`), so the pages
- * that reach this are only those of sections that changed in the window; this
- * then trims them to the pages that did, where the account reports page dates
- * honestly. "What moved this week" is the question every session opens with,
- * and it now costs requests in proportion to what moved rather than to the size
- * of the notebook.
- *
- * Kept separate from `listNotes` so it is testable without a Graph stub, and so
- * the fetch keeps doing exactly one thing.
+ * Narrowing pages by their own dates, after the walk (which is already narrowed
+ * by section dates). Separate from `listNotes` so it is testable without a
+ * Graph stub.
  */
 export type Narrowing = { since?: string; limit?: number };
 
@@ -589,13 +445,8 @@ export type NarrowedNotes<T> = {
 };
 
 /**
- * A date the model may pass through from natural language ("since last
- * Tuesday"). A date with no time means the start of that day, so "since the
- * 10th" includes the 10th.
- *
- * An unparseable value is refused rather than ignored. A filter that silently
- * does nothing returns the whole notebook, and the model has no way to tell
- * that from a notebook where everything really did move this week.
+ * A date with no time means the start of that day. An unparseable value is
+ * refused: a filter that silently does nothing returns the whole notebook.
  */
 const parseSince = (since: string): number => {
   const trimmed = since.trim();
@@ -609,11 +460,7 @@ const parseSince = (since: string): number => {
   return value;
 };
 
-/**
- * Generic over the summary shape: `server.ts` carries its own, because a
- * response from an older edge function may omit `notebook`. Only the timestamp
- * is narrowed on, so nothing here needs the rest of the page.
- */
+/** Generic over the summary shape: only the timestamp is narrowed on. */
 export const narrowNotes = <T extends { last_modified: string | null }>(
   notes: T[],
   { since, limit }: Narrowing = {},
@@ -651,25 +498,15 @@ export const narrowNotes = <T extends { last_modified: string | null }>(
 };
 
 /**
- * Graph caps `previewText` at roughly 300 characters and it is always a plain
- * prefix — measured across two real notebooks, seventeen pages, no exceptions.
- * On a page of 5,800 characters that is the first 5%.
- *
- * That is still worth having: a well-kept page puts its headline facts at the
- * top, so the prefix carries name, date, venue, lead and budget for the price
- * of 4 KB across a whole notebook instead of 349 KB. But it is the top of a
- * page, not a summary of one, and nothing here may pretend otherwise.
+ * Graph's `previewText` is a plain prefix of about 300 characters: the top of a
+ * page, not a summary of it.
  */
 const PREVIEW_FLOOR = 40;
 
 /**
- * Graph truncates around 300 characters and never says that it did, so the only
- * evidence a page continues is a preview that arrived at full length. Below
- * this, the preview is almost certainly the whole of a short page — the messy
- * test notebook has one of 84 characters that is 97% of its page.
- *
- * Set below the observed cap rather than at it, because the cut lands on a word
- * boundary and the exact length varies.
+ * Graph truncates without saying so, so a preview at about full length is the
+ * only sign a page continues. Set below the observed cap because the cut lands
+ * on a word boundary.
  */
 const PREVIEW_LIKELY_CAP = 250;
 
@@ -690,42 +527,21 @@ export type NoteSketch = NoteSummary & {
 };
 
 /**
- * How long a survey may spend before it returns what it has.
- *
- * The hosted route dies at sixty seconds (`maxDuration` in the MCP route), and
- * dying there is the worst available outcome: the caller waits the full minute
- * and receives nothing, not even the pages that were already sketched. Three
- * of those in a row is what a chat client's retries look like from the logs.
- *
- * Forty-five leaves room for the answer to be assembled and sent after the
- * last sketch lands. The number is a floor on usefulness rather than a tuning
- * knob: whatever the notebook looks like, the survey now returns.
+ * How long a survey may spend before it returns what it has. The hosted route
+ * dies at sixty seconds, so it returns partial results rather than nothing.
  */
 export const MAP_DEADLINE_MS = 45_000;
 
 /**
- * A page the deadline was reached before. Not an error and not an empty page —
- * distinguishing it from both is the whole point, because a page that was never
- * looked at must never read as a page with nothing on it.
+ * A page the deadline came before: never to be read as a page with nothing on
+ * it.
  */
 export const NOT_REACHED = Symbol('not reached');
 
 /**
- * Work that has started, given only until the deadline to finish.
- *
- * The deadline used to be checked before work started and never during it, on
- * the reasoning that work already under way should be allowed to land. On
- * hosted that is what killed the route: on 2026-11-21 a 30-section notebook
- * spent 27 s listing from `iad1`, the map was given the remaining 18 s, and a
- * request it had started was still open 33 s later when Vercel ended the
- * function at sixty. The caller got "Internal error" and nothing else — the
- * exact outcome the deadline exists to prevent, reached because nothing bounded
- * a request once it was sent.
- *
- * So a started request is raced against the clock, and one that loses is
- * reported as not reached. It is abandoned rather than cancelled: it may still
- * complete in the background, and its result, or its failure, is discarded —
- * the `catch` keeps a late rejection from surfacing as an unhandled one.
+ * Work that has started, raced against the deadline; one that loses is reported
+ * as not reached. Abandoned, not cancelled, and the `catch` keeps a late
+ * rejection from surfacing.
  */
 export const beforeDeadline = <T>(
   work: Promise<T>,
@@ -757,20 +573,9 @@ export type MapNotesResult = {
 };
 
 /**
- * Sketch every page in a chosen notebook, cheaply, so a notebook can be triaged
- * without reading all of it.
- *
- * The cheap route is `/preview`: one call per page, but 83x fewer bytes than
- * fetching content and about half the wall-clock once parallelised.
- *
- * A preview that cannot do the job is not passed off as though it had. Where
- * Graph returns nothing, or returns too little to triage on, that page — and
- * only that page — is read properly and its sketch derived here. The answer
- * says which pages went that way and why, because a sketch built from the whole
- * page is better evidence than a 300-character prefix, and a caller that cannot
- * tell them apart will trust the weaker one as much as the stronger.
- *
- * Scoped to one notebook, as intake requires. Nothing maps across scopes.
+ * Sketch every page in one notebook through `/preview`, for triage without
+ * reading it all. A page whose preview is missing or too thin is read in full,
+ * and the answer says which went that way.
  */
 export const mapNotes = async (
   token: string,
@@ -779,9 +584,7 @@ export const mapNotes = async (
 ): Promise<MapNotesResult> => {
   const mapStartedAt = now();
   const stopAt = mapStartedAt + deadlineMs;
-  // The closing line below is written even on failure, so its absence used to
-  // be the only evidence a map had hung — and absence cannot say whether the
-  // map started. This one can.
+  // Logged at the start too, so a hung map is visible.
   console.warn(`[artist-mcp] map_notes start pages=${pages.length} deadline=${deadlineMs}ms`);
 
   // Held outside the try so the `finally` can report them whatever happens.
@@ -791,9 +594,8 @@ export const mapNotes = async (
   let mapFailure: string | null = null;
 
   try {
-  // Previews first, in batches. A group starts only before the deadline, and a
-  // group that has started gets only until the deadline to finish; past it,
-  // its pages are reported as not reached (see `beforeDeadline`).
+  // Previews first, in batches: a group starts only before the deadline and
+  // gets only until it (see `beforeDeadline`).
   const previews: (string | Error | typeof NOT_REACHED)[] = new Array(pages.length).fill(NOT_REACHED);
   // One batch per group, so the deadline is checked before every round trip.
   const GROUP = GRAPH_BATCH_SIZE;
@@ -845,9 +647,8 @@ export const mapNotes = async (
         sketch: preview,
         source: 'preview',
         fell_back: null,
-        // Graph gives no page length and does not say it truncated, so a
-        // preview at full length is the only sign there is more. Inferred,
-        // and reported as an inference rather than as a fact.
+        // A preview at full length is the only sign there is more: inferred,
+        // and reported as an inference.
         more: preview.length >= PREVIEW_LIKELY_CAP,
       };
     }
@@ -901,13 +702,7 @@ export const mapNotes = async (
     mapFailure = err instanceof Error ? err.message : String(err);
     throw err;
   } finally {
-    // The line that says where the time went — on every run, the failed ones
-    // included, because those are the runs actually worth measuring.
-    //
-    // Fallbacks are the suspect: a preview costs one request, a fallback costs
-    // two plus the page's whole HTML, and arithmetic says forty previews at
-    // four concurrent should take about five seconds rather than sixty. This
-    // settles it with evidence instead.
+    // Where the time went, logged on every run, failed ones included.
     console.warn(
       `[artist-mcp] map_notes pages=${pages.length} sketched=${sketched} ` +
         `read_in_full=${readInFull} not_reached=${notReached} ` +
@@ -923,18 +718,12 @@ export type PageAttachment = Omit<PageResource, 'position'>;
 export type NoteContent = {
   title: string;
   text: string;
-  /**
-   * What is attached to the page. Listed, never read: the text alone used to
-   * come back with no sign that a stage plan or a rider was sitting on the
-   * page, and a reader who cannot see it reports the page as missing something
-   * it actually records. See issue #70.
-   */
+  /** What is attached to the page: listed, never read. */
   attachments: PageAttachment[];
   chars_total: number;
   /**
-   * The page's editable parts, one line each, when this install holds
-   * `onenote-edit`. Null otherwise — an id is only worth returning to a caller
-   * with a tool that takes one.
+   * The page's editable parts, when this install holds `onenote-edit`; null
+   * otherwise.
    */
   editable: EditablePart[] | null;
   /** The raw page, ids included. Only when the dispatcher's caller asked with `include_html`. */
@@ -946,24 +735,9 @@ export type NoteContent = {
 };
 
 /**
- * Read one page, in parts only when it is too long for a single answer.
- *
- * The cap is the attachment cap, not a second number: a whole page used to
- * arrive however long it was, and the audience this is for is exactly where one
- * enormous page lives — a year of gig notes under a single heading. Reading it
- * swallowed the context the analysis needed, and the failure was silent. The
- * page arrived, the analysis came back thinner than it should have been, and
- * nothing said why.
- *
- * Parts, not page ranges. A OneNote page has no pages, the same way a .docx
- * does not, so nothing here invents them — and the response says its unit is a
- * part rather than reusing the PDF vocabulary for something that is not a page.
- *
- * Splitting on each call rather than handing back a character offset is
- * deliberate: `htmlToText` collapses whitespace, so an offset would be into the
- * converted text and would silently mean something different if the page were
- * edited between calls. Parts move under an edit too, but they move visibly —
- * the part count changes with them.
+ * Read one page, in parts only when it is too long for one answer. Parts, not
+ * offsets: `htmlToText` collapses whitespace, so an offset would silently move
+ * under an edit, while a part count visibly changes.
  */
 export const readNote = async (
   token: string,
@@ -977,23 +751,17 @@ export const readNote = async (
   // Encoded, and shape-checked above, so it can only ever be one path segment.
   const id = encodeURIComponent(noteId);
 
-  // `includeIDs=true` is what makes an element addressable. It costs nothing —
-  // the same fetch either way — and it is the difference between this read
-  // being enough to patch from and the caller having to ask for the page again
-  // through preview_onenote_edit. The ids are dropped from the text by the tag
-  // strip in htmlToText, so a reader who cannot edit sees no change at all.
+  // `includeIDs=true` makes an element addressable at no cost; the ids are
+  // stripped from the text.
   const content = await graphGet(`/me/onenote/pages/${id}/content?includeIDs=true`, token);
   const html = await content.text();
-  // The title is in the page's own <title>. It used to cost a second request,
-  // against a budget of 400 an hour, for a value the content already carried.
+  // The title is in the page's own <title>, so no second request.
   const titleMatch = /<title>([\s\S]*?)<\/title>/i.exec(html);
   const title = titleMatch ? htmlToText(`<p>${titleMatch[1]}</p>`).trim() || undefined : undefined;
   const text = htmlToText(html);
   const attachments = pageResources(html).map(({ position: _position, ...rest }) => rest);
 
-  // Only for an install that can act on them. Deriving the index costs a pass
-  // over the HTML, and listing ids at a reader who has no tool to use them on
-  // is noise in every answer about a page.
+  // Only for an install that can act on them.
   const editable = withEditIds ? editablePartsFrom(html, { full: false }) : null;
 
   const requested = typeof fromPart === 'number' ? fromPart : Number(fromPart ?? 1);
@@ -1014,9 +782,8 @@ export const readNote = async (
     part,
     next_from_part: part < parts ? part + 1 : null,
     editable,
-    // The page as Graph returned it, ids included, only for a caller that
-    // finds an element itself (the task view's tick, 0023). Never set by a
-    // tool handler: the model reads text, and this doubles the payload.
+    // The page as Graph returned it, ids included, only for the task view's
+    // tick (0023). Never set by a tool handler.
     ...(withHtml ? { html } : {}),
   };
 };

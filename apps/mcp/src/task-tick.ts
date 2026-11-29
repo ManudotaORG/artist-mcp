@@ -1,16 +1,9 @@
 /**
- * Ticking one task done from the hosted task view (0023).
- *
- * The view's snapshot names a task by its text and its page, and holds no
- * element ids. So a tick never acts on the snapshot: it reads the page as it
- * is now, finds the task there by the same text tasks mode gave it, and makes
- * the change through operations the dispatcher already has — `update_row` for
- * a table row, a replace with `expect` for a line — so the operation table
- * gains no row and no write leaves through any other path.
- *
- * Here, not in `apps/web`, for the reason `task-pages.ts` is shared: which
- * element a task is belongs with what a task is (`pageTasks`), so the view
- * and every other reader cannot come to disagree about it.
+ * Ticking one task done from the hosted task view (0023). The snapshot holds no
+ * element ids, so a tick reads the page as it is now, finds the task by the
+ * text tasks mode gives it, and writes through existing operations
+ * (`update_row` for a row, a replace with `expect` for a line). Here, beside
+ * `pageTasks`, so what a task is stays defined once.
  */
 import { asText, childElements, validateFragment } from './onenote-patch.js';
 import { pageTasks, taggedLines, type PageTasks } from './tasks.js';
@@ -54,7 +47,7 @@ export type TickRefusalReason =
 
 export type TickRefusal = { refused: TickRefusalReason; message: string };
 
-/** What the view says for each refusal. German, because the view is Ruben's. */
+/** What the view says for each refusal. German, because the view is the musician's. */
 const REFUSAL: Record<TickRefusalReason, string> = {
   not_found: 'Diese Aufgabe steht so nicht mehr auf der Seite.',
   several: 'Diese Aufgabe steht mehrmals auf der Seite.',
@@ -177,13 +170,10 @@ const planRow = (
 ): TickPlan | TickRefusal => {
   if (statusAt < 0) return { kind: 'row', element_id: tableId, row: text, set: {}, status_before: null };
 
-  // The page's own word for done: the word a Status cell opens with on the
-  // rows of this table that are already ticked. One word, used; none,
-  // ERLEDIGT; more than one, refused — the view does not choose between
-  // Ruben's words. The opening word, not the cell: on the live pages a done
-  // cell reads "ERLEDIGT — beantwortet; die Vorprobe …", and the first build,
-  // taking the whole cell, would have written that clause into every tick on
-  // the table (0023, measured before any write).
+  // The page's own word for done: the opening word of the Status cell on rows
+  // already ticked. One word is used; none means ERLEDIGT; several are refused,
+  // since the view does not choose between the musician's words. The opening
+  // word, not the whole cell, which may carry a clause.
   const words = new Set<string>();
   for (const row of rows.slice(1)) {
     const rowCells = childElements(row, 'td|th');
@@ -205,10 +195,8 @@ const planRow = (
 };
 
 /**
- * The paragraph ticked: its opening tag's to-do value changed, every id and
- * data-id removed, nothing else touched. Refused rather than flattened when the
- * result is not something the edit path will send, because the alternative is
- * a tick that quietly strips Ruben's formatting.
+ * The paragraph ticked: its to-do value changed, ids removed, nothing else
+ * touched. Refused rather than flattened when the edit path would not send it.
  */
 const planLine = (markup: string): TickPlan | TickRefusal => {
   const open = markup.match(/^<p\b[^>]*>/i)?.[0] ?? '';
@@ -229,9 +217,8 @@ const planLine = (markup: string): TickPlan | TickRefusal => {
 };
 
 /**
- * How to tick the task named `text` on this page, from the page's HTML as read
- * with ids — or why it cannot be ticked from here. Pure: it reads nothing and
- * writes nothing.
+ * How to tick the task named `text` on this page, or why it cannot be ticked
+ * from here. Pure.
  */
 export const planTick = (html: string, text: string): TickPlan | TickRefusal => {
   const wanted = oneLine(text);
@@ -249,9 +236,8 @@ export type TickOutcome =
   | {
       ticked: true;
       /**
-       * The write's id, from its result. Null when the write's response was
-       * lost but the page shows the task done: the write landed, and its id is
-       * only in the write log's pending line, which the caller can look up.
+       * The write's id. Null when the response was lost but the page shows the
+       * task done; the id is then in the write log's pending line.
        */
       write_id: string | null;
       /** The page's tasks read after the write, for the snapshot. Null if that read failed. */
@@ -285,11 +271,7 @@ const reread = async (call: Call, pageId: string): Promise<PageTasks | null> => 
   }
 };
 
-/**
- * Tick one task: read the page fresh, find it, write, read the page again.
- * About five OneNote requests. Never retried: a failure is reported, and the
- * view offers OneNote.
- */
+/** Tick one task: read the page, find it, write, read again. Never retried. */
 export const tickTask = async (call: Call, pageId: string, text: string): Promise<TickOutcome> => {
   let html: string;
   try {
@@ -319,11 +301,8 @@ export const tickTask = async (call: Call, pageId: string, text: string): Promis
     );
     writeId = result.write_ids?.[0];
   } catch (err) {
-    // A failed write may still have landed: a timeout or a dropped connection
-    // after OneNote saved it looks exactly like a refusal from here. The page
-    // is read again anyway, for the snapshot, so it decides. A task that now
-    // reads done is reported as done — the view must not offer to tick again,
-    // or say "nicht geklappt", about a task OneNote holds ticked.
+    // A failed write may still have landed, so the re-read decides: a task that
+    // now reads done is reported as done.
     const after = await reread(call, pageId);
     if (readsDone(after, text)) {
       return {
@@ -371,10 +350,8 @@ export type LoggedTick = {
 };
 
 /**
- * Whether a logged write is a tick this view could have made: a table row
- * whose only change was ticking it and its Status cell, or a paragraph whose
- * only change was its to-do tag. The undo button sends a write id, and this
- * keeps it from undoing anything else in the log.
+ * Whether a logged write is a tick this view could have made, so the undo
+ * button cannot undo anything else in the log.
  */
 export const isTick = (entry: LoggedTick): boolean => {
   if (entry.operation === 'update_table_row' && typeof entry.wrote === 'string') {
@@ -422,9 +399,8 @@ export const undoTick = async (call: Call, pageId: string, writeId: string): Pro
 const messageOf = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
 /**
- * Whether a logged write is a tick of the task with this text. Used to find
- * the write id of a tick whose response was lost: its pending line, recorded
- * before the write, carries the id, and nothing else does.
+ * Whether a logged write is a tick of the task with this text: finds the write
+ * id of a tick whose response was lost.
  */
 export const isTickOf = (entry: LoggedTick, text: string): boolean => {
   if (!isTick(entry) || typeof entry.wrote !== 'string') return false;

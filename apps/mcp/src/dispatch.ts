@@ -1,14 +1,7 @@
 /**
- * Where an operation is carried out, now that it happens here.
- *
- * This replaces a POST to the edge function. The seam is deliberately the same
- * shape — one `call(op, params)` that the server uses for everything — so the
- * tool definitions did not have to change alongside the thing that changed.
- *
- * The operation decides the provider, which matters for the same reason it did
- * on the server: a Gmail call must never spend a Microsoft token, and a missing
- * Google connection has to be reported as such rather than surfacing as an
- * unrelated Microsoft error.
+ * Where an operation is carried out. The operation decides the provider: a
+ * Gmail call never spends a Microsoft token, and a missing connection is
+ * reported as itself.
  */
 
 import { GraphError } from './client.js';
@@ -36,21 +29,10 @@ import { bindPaceKey } from './pace.js';
 import { randomUUID } from 'node:crypto';
 
 /**
- * Every operation this server can carry out, with its provider and its effect.
- *
- * One table rather than a union beside a lookup, because the two would be two
- * lists that have to agree, and the interesting failure is exactly the one
- * where they quietly stop agreeing. `Operation` is derived from it.
- *
- * `effect` is not decoration. Until the first write shipped, the read-only
- * boundary rested on OAuth scopes: a read-only token could not write whatever
- * the code did. Google publishes no insert-only Calendar scope, so a token that
- * may create an event may also update and delete one, and this table plus the
- * grant check are what stand in place of that. See
- * docs/decisions/0001-opt-in-calendar-writes.md.
- *
- * Adding a row is a boundary change, not a feature. `test/operation-boundary`
- * fails on any edit to this table so that the change has to be deliberate.
+ * Every operation, with its provider and effect; `Operation` is derived from
+ * it. Google has no insert-only Calendar scope, so this table and the grant
+ * check are what separate writes (see 0001). `test/operation-boundary` fails on
+ * any edit, deliberately.
  */
 export const OPERATIONS = {
   list_notebooks: { provider: 'microsoft', effect: 'read' },
@@ -59,19 +41,14 @@ export const OPERATIONS = {
   read_note: { provider: 'microsoft', effect: 'read' },
   list_emails: { provider: 'google', effect: 'read' },
   read_email: { provider: 'google', effect: 'read' },
-  // A whole conversation in one read, on the same gmail.readonly scope. See
-  // docs/scope.md, known gap 6.
   read_thread: { provider: 'google', effect: 'read' },
   read_gmail_attachment: { provider: 'google', effect: 'read' },
   map_gmail_attachment: { provider: 'google', effect: 'read' },
-  // Not a tool. create_onenote_page's handler calls it once per image, then
-  // hands the bytes to the create, so the Gmail fetch spends a Google token and
-  // the page a Microsoft one. See docs/decisions/0012-images-on-a-new-page.md.
+  // Not a tool: create_onenote_page fetches each image through it, so the Gmail
+  // fetch spends a Google token.
   load_gmail_image: { provider: 'google', effect: 'read' },
-  // Separate rows rather than a source parameter on the two above. The token is
-  // resolved from this table before the call is made, so one operation cannot
-  // span two providers without breaking the rule that a Gmail call never spends
-  // a Microsoft token. The model still sees two tools; see issue #70.
+  // Separate rows, not a source parameter: the token is resolved from this
+  // table, so one operation cannot span two providers.
   read_page_attachment: { provider: 'microsoft', effect: 'read' },
   map_page_attachment: { provider: 'microsoft', effect: 'read' },
   list_events: { provider: 'google', effect: 'read' },
@@ -79,40 +56,20 @@ export const OPERATIONS = {
   list_calendars: { provider: 'google', effect: 'read' },
   create_calendar_event: { provider: 'google', effect: 'write' },
   delete_calendar_event: { provider: 'google', effect: 'write' },
-  // One row, two writes: it creates the replacement and removes the original.
-  // Not a third capability. It is gated on holding *both* calendar-create and
-  // calendar-delete, because it is exactly those two writes and nothing more,
-  // and a separate grant would mean asking every hosted user to consent again
-  // for permission they have already given.
+  // Two writes, a create then a delete; gated on holding both calendar grants.
   reschedule_calendar_event: { provider: 'google', effect: 'write' },
-  // Changes any event in place, including the musician's own, behind a
-  // confirmation bound to the event's etag. Gated, like reschedule, on holding
-  // both calendar grants. See docs/decisions/0013-editing-any-calendar-event.md.
+  // Any event, in place, behind a confirmation bound to its etag; gated on both
+  // calendar grants. See 0013.
   edit_calendar_event: { provider: 'google', effect: 'write' },
-  // The first write to the knowledge base rather than to supporting evidence,
-  // and the only write row whose narrowness is not this table's doing:
-  // `Notes.Create` cannot express an edit or a delete, so there is no sibling
-  // row here to refuse. See docs/decisions/0003-onenote-writes.md.
+  // `Notes.Create` cannot express an edit or a delete, so this row's narrowness
+  // is the provider's.
   create_onenote_page: { provider: 'microsoft', effect: 'write' },
-  // Under `Notes.Create` too, which can create a section and cannot rename or
-  // delete one. See docs/decisions/0011-creating-sections.md.
+  // Also `Notes.Create`: it can create a section, never rename or delete one.
   create_onenote_section: { provider: 'microsoft', effect: 'write' },
-  // preview_onenote_edit stood here, a read, until 0019 step 4 retired it: a
-  // replace or insert commits in one call, guarded by `expect` and undone by
-  // undo_write, so nothing needs showing before the write any more.
-  //
-  // The first row here that can destroy something. Both actions ride one row
-  // and one grant because no scope separates them, so the distinction is made
-  // where it can be enforced — in the operation itself, where a replace cannot
-  // proceed unless what it would overwrite has been recorded first.
-  // See docs/decisions/0004-onenote-page-maintenance.md and 0019.
+  // Can destroy: a replace proceeds only after what it overwrites is recorded.
   edit_onenote_page: { provider: 'microsoft', effect: 'write' },
-  // 0018: one write this tool made to a OneNote page, reversed — a row it
-  // added removed, a row it changed put back, a line it appended removed —
-  // only while what it wrote still reads exactly as written. The one removal
-  // there is, and confined to this tool's own unchanged additions: no page is
-  // ever deleted. Gated on onenote-edit, the grant behind every write it can
-  // reverse. See docs/decisions/0018-undo-and-unattended-row-updates.md.
+  // Reverses one write this tool made, only while it still reads as written.
+  // Never deletes a page.
   undo_write: { provider: 'microsoft', effect: 'write' },
 } as const satisfies Record<string, { provider: ProviderName; effect: 'read' | 'write' }>;
 
@@ -124,9 +81,8 @@ const PROVIDER_FOR: Record<Operation, ProviderName> = Object.fromEntries(
 ) as Record<Operation, ProviderName>;
 
 /**
- * The operations a grant is required for. Empty today; the guard test asserts
- * that it is exactly the set of rows marked `write`, so it cannot fall behind
- * the table.
+ * The operations a grant is required for; the guard test keeps it equal to the
+ * rows marked `write`.
  */
 export const WRITE_OPERATIONS: Operation[] = (
   Object.entries(OPERATIONS) as [Operation, { effect: string }][]
@@ -134,10 +90,7 @@ export const WRITE_OPERATIONS: Operation[] = (
   .filter(([, meta]) => meta.effect === 'write')
   .map(([op]) => op);
 
-/**
- * What this machine can currently do, without spending a network call to find
- * out. `init` uses it to say whether an install is finished.
- */
+/** What this machine can do, without a network call. */
 export const connectedProviders = async (): Promise<ProviderName[]> => {
   const { providers } = await loadTokens();
   return (Object.keys(providers) as ProviderName[]).filter(
@@ -146,48 +99,23 @@ export const connectedProviders = async (): Promise<ProviderName[]> => {
 };
 
 /**
- * Where the access token for a provider comes from.
- *
- * Injected because that is the one thing custody changes. On this machine it is
- * `accessTokenFor`, reading ~/.artist-mcp and refreshing in a single process.
- * Hosted it resolves against whichever user the request authenticated as. The
- * operation table below is identical either way, which is the property worth
- * keeping: a Gmail call must never spend a Microsoft token, and that rule is
- * stated once regardless of where the token was found.
+ * Where a provider's access token comes from: `accessTokenFor` locally, the
+ * authenticated user's when hosted.
  */
 export type ResolveToken = (provider: ProviderName) => Promise<string>;
 
 /**
- * Whose OneNote request budget this dispatcher spends.
- *
- * Microsoft limits OneNote per user, and access tokens cannot stand in for the
- * user: locally a fresh one is fetched for every operation. So the caller says
- * who it is — hosted passes the user's id — and every Microsoft token this
- * dispatcher resolves is bound to that key for pacing (see pace.ts). Omitted, a
- * dispatcher gets a key of its own, which is right for a local install (one
- * user, one dispatcher) and can never merge two users' budgets.
+ * Whose OneNote budget this dispatcher spends (see pace.ts): hosted passes the
+ * user's id; omitted, the dispatcher gets a key of its own.
  */
 export type DispatchOptions = {
   paceKey?: string;
-  /**
-   * This user's own write log, for undo_write: the file on this machine by
-   * default, the user's own rows hosted. Injected like the recorder, and bound
-   * to one user the same way.
-   */
+  /** This user's own write log, for undo_write. */
   readLog?: ReadWriteLog;
   /**
-   * How long this dispatcher's reads may run in all, from when it was built.
-   *
-   * Hosted builds one dispatcher per request and dies at sixty seconds, and
-   * dying there tells the caller nothing: on 2026-11-21 a `map_notes` came back
-   * as a bare "Internal error" twice, its listing done in 9 s and then nothing
-   * logged for 51. A read still running when the budget is spent is abandoned
-   * and reported as having run out of time, naming the operation, so the caller
-   * hears why rather than a 504.
-   *
-   * Reads only. A write cut off mid-flight may still land after the caller has
-   * been told it failed, and a retry would then make it twice; writes are
-   * single requests, and the throttle budget already bounds their retries.
+   * How long this dispatcher's reads may run in all. Hosted dies at sixty
+   * seconds, so a read past the budget is abandoned and reported by name. Reads
+   * only: a write cut off mid-flight may still land.
    */
   budgetMs?: number;
 };
@@ -199,9 +127,8 @@ export const outOfTimeMessage = (op: string, seconds: number): string =>
   'section, or `since` — needs less time.';
 
 /**
- * Work raced against a deadline. Abandoned rather than cancelled when it loses,
- * so its late result or failure is discarded — the `catch` keeps a late
- * rejection from surfacing as an unhandled one.
+ * Raced against a deadline and abandoned, not cancelled; the `catch` keeps a
+ * late rejection from surfacing.
  */
 const withinBudget = <T>(work: Promise<T>, stopAt: number, op: string, startedAt: number): Promise<T> => {
   work.catch(() => {});
@@ -246,32 +173,28 @@ const dispatchOne =
             section: typeof params.section === 'string' ? params.section : undefined,
             notebook: typeof params.notebook === 'string' ? params.notebook : undefined,
             since: typeof params.since === 'string' ? params.since : undefined,
-            // Handed on from list_notebooks by the tool handler, never by a model,
-            // so the sections request is made once per call rather than twice.
+            // Handed on from list_notebooks by the tool handler, never by a
+            // model.
             sections: Array.isArray(params.sections)
               ? (params.sections as OneNoteSection[])
               : undefined,
           })) as T;
         case 'map_notes':
-          // The pages are chosen by the caller, which is where the notebook scope
-          // is settled; nothing here maps a notebook it was not given. In tasks
-          // mode they are the CL Aufgaben pages only (0014), and each is read
-          // rather than previewed, because its tasks are not in its opening.
+          // The caller chooses the pages; in tasks mode, the CL Aufgaben pages
+          // only, each read in full.
           if (params.tasks === true) {
             return (await mapTasks(token, params.pages as Parameters<typeof mapTasks>[1], {
               ...(typeof params.deadline_ms === 'number' ? { deadlineMs: params.deadline_ms } : {}),
             })) as T;
           }
           return (await mapNotes(token, params.pages as Parameters<typeof mapNotes>[1], {
-            // What is left of the route's budget once the listing has spent its
-            // share. Set by the tool handler, never by a model.
+            // Set by the tool handler, never by a model.
             ...(typeof params.deadline_ms === 'number' ? { deadlineMs: params.deadline_ms } : {}),
           })) as T;
         case 'read_note':
           return (await readNote(token, params.note_id, params.from_part, {
             withEditIds: params.with_edit_ids === true,
-            // Set by the hosted task view only (0023), which finds the task's
-            // element itself; the read_note tool handler never passes it.
+            // Set by the hosted task view only.
             withHtml: params.include_html === true,
           })) as T;
         case 'list_emails':
@@ -334,8 +257,7 @@ const dispatchOne =
         case 'undo_write':
           return (await undoWrite(token, params, record, readLog)) as T;
         case 'list_calendars':
-          // No parameters by design: the whole value is knowing the full set, and
-          // a filtered list of what exists is the reach problem again.
+          // No parameters: the point is the full set.
           return (await listCalendars(token)) as T;
         default:
           // Unreachable through the tool definitions, which name every operation.

@@ -1,24 +1,9 @@
 /**
- * What is attached to a OneNote page, read out of the page's own HTML.
- *
- * This is the identity half of reading a page attachment; the bytes are fetched
- * separately. The split is not arbitrary — Graph tells you almost nothing about
- * a resource at fetch time, so the HTML is the only honest source for three
- * things:
- *
- *   - the **type**. `/me/onenote/resources/{id}/$value` returns
- *     `application/octet-stream` for everything, PNGs included. The real type is
- *     the `data-src-type` or `type` attribute here.
- *   - the **name**. Only `<object>` carries one, in `data-attachment`. An inline
- *     image has no filename anywhere, so one is composed below.
- *   - the **id**. Probed against a real page: resource ids are stable across
- *     re-fetches and across edits to the page, unlike Gmail attachment ids,
- *     which is why one can be handed back to a caller at all.
- *
- * Size is deliberately absent: the HTML carries none, `HEAD` on a resource is
- * 405, and the `GET` sends no `Content-Length`. Nothing here may invent one.
- *
- * See issue #70.
+ * What is attached to a OneNote page, read from the page's own HTML, the only
+ * source for a resource's type (`$value` returns octet-stream for everything),
+ * its name (only `<object>` has one) and its id (stable across edits). Size is
+ * absent: the HTML has none, `HEAD` is 405 and `GET` sends no length, so
+ * nothing here may invent one.
  */
 
 import { graphGet } from './api.js';
@@ -42,12 +27,8 @@ export type PageResource = {
 const RESOURCE_ID = /^[A-Za-z0-9!._~-]{1,300}$/;
 
 /**
- * Pull the bare id out of a resource URL.
- *
- * The URLs in page HTML are absolute and embed the account's email address
- * (`users('someone@example.com')/onenote/resources/…`). Only the id travels on;
- * the caller rebuilds a `/me/` URL from it, so an address never rides along
- * into a tool result or a log line.
+ * Only the id travels on: resource URLs embed the account's email address,
+ * which must not reach a tool result or a log.
  */
 const resourceId = (url: string): string | null => {
   const match = /\/onenote\/resources\/([^/]+)\/\$value/i.exec(url);
@@ -56,23 +37,16 @@ const resourceId = (url: string): string | null => {
   try {
     id = decodeURIComponent(match[1]);
   } catch {
-    // decodeURIComponent throws URIError on a malformed percent sequence. This
-    // runs over every page read, not only attachment reads, so letting it
-    // escape would make one odd URL turn a readable page into an error. An
-    // unparseable id is a resource that cannot be addressed: skipped here, and
-    // it was never in the list to begin with.
+    // decodeURIComponent throws on a malformed sequence; this runs on every
+    // page read, so an odd URL is skipped rather than failing the page.
     return null;
   }
   return RESOURCE_ID.test(id) ? id : null;
 };
 
 /**
- * Read one attribute off a single tag's source text.
- *
- * The name is anchored to the whitespace before it rather than to a word
- * boundary. `\bsrc="` also matches inside `data-fullres-src="`, because the
- * hyphen is not a word character -- so the pattern would return whichever of
- * the two came first in the tag, which is the provider's choice and not ours.
+ * Anchored to the whitespace before the name: `\bsrc="` also matches inside
+ * `data-fullres-src="`.
  */
 const attr = (tag: string, name: string): string | null => {
   const match = new RegExp(`\\s${name}="([^"]*)"`, 'i').exec(tag);
@@ -80,10 +54,8 @@ const attr = (tag: string, name: string): string | null => {
 };
 
 /**
- * Every resource on the page, in document order.
- *
- * `<img>` is matched on `src` alone. OneNote repeats the same id in
- * `data-fullres-src`, and matching both would report one image twice.
+ * Every resource on the page, in document order. `<img>` is matched on `src`
+ * alone; OneNote repeats the id in `data-fullres-src`.
  */
 export const pageResources = (html: string): PageResource[] => {
   const found: PageResource[] = [];
@@ -92,8 +64,6 @@ export const pageResources = (html: string): PageResource[] => {
   for (const [tag] of html.matchAll(/<(?:img|object)\b[^>]*>/gi)) {
     const isImage = /^<img/i.test(tag);
     const id = resourceId(attr(tag, isImage ? 'src' : 'data') ?? '');
-    // An <img> pointing somewhere other than a page resource is not a page
-    // attachment. Skipping it is not a gap: there is nothing to read.
     if (id === null) continue;
 
     if (isImage) {
@@ -101,8 +71,8 @@ export const pageResources = (html: string): PageResource[] => {
       const type = attr(tag, 'data-src-type') ?? 'image/png';
       found.push({
         id,
-        // Composed, not read: an inline image has no name anywhere in the page.
-        // Numbered by position among the images so a caller can say which one.
+        // Composed: an inline image has no name. Numbered by position among the
+        // images.
         filename: `image ${images} on the page`,
         mime_type: type,
         size: null,
@@ -115,8 +85,6 @@ export const pageResources = (html: string): PageResource[] => {
     found.push({
       id,
       filename: attr(tag, 'data-attachment') ?? 'an unnamed attachment',
-      // Falls back to octet-stream, which reads downstream as "could be neither
-      // read nor shown" — named as a gap rather than dropped.
       mime_type: attr(tag, 'type') ?? 'application/octet-stream',
       size: null,
       position: found.length + 1,
@@ -128,17 +96,9 @@ export const pageResources = (html: string): PageResource[] => {
 };
 
 /**
- * Fetch one resource off a page, ready for the shared reading path.
- *
- * The size cap cannot be applied the way the Gmail loader applies it. Gmail
- * knows a size up front and refuses before spending the fetch; OneNote offers
- * none anywhere, so the only way to hold the same limit is to read the stream
- * and stop at it. An oversized file is therefore refused without ever being
- * held whole in memory, which is the property the cap exists for.
- *
- * The page is fetched first regardless, because it is the only place the type
- * and the name live. That is one extra request per read and it is not
- * avoidable.
+ * Fetch one resource off a page. OneNote states no size, so the cap is applied
+ * while reading the stream, and an oversized file is never held whole. The page
+ * is fetched first, since only it holds the type and name.
  */
 export const oneNoteLoader = (
   token: string,
@@ -161,8 +121,8 @@ export const oneNoteLoader = (
     const resources = pageResources(await page.text());
     const found = resources.find((r) => r.id === wanted);
     if (!found) {
-      // Name what is on the page. A bare "not found" invites a retry with the
-      // same id, and the caller can act on the list.
+      // Name what is on the page, so the caller can act on the list rather than
+      // retry the same id.
       const available = resources.length
         ? resources.map((r) => `${r.id} (${r.filename})`).join(', ')
         : 'none';
@@ -195,8 +155,7 @@ export const oneNoteLoader = (
       total += value.byteLength;
       if (total > MAX_ATTACHMENT_BYTES) {
         await reader.cancel();
-        // size stays null: the read stopped early, so the real size is not
-        // known and must not be implied by the number reached.
+        // size stays null: the read stopped early.
         return { oversized: true as const, meta };
       }
     }

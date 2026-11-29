@@ -60,7 +60,7 @@ const move = {
  * A calendar that answers the fetch of the existing event, an empty destination
  * day, an insert, and a delete — recording what it was asked to do.
  */
-const stubCalendar = ({ insertFails = false, deleteFails = false } = {}) => {
+const stubCalendar = ({ insertFails = false, deleteFails = false, event = existing } = {}) => {
   const calls = [];
   const fetchImpl = async (url, init = {}) => {
     const path = String(url);
@@ -80,7 +80,7 @@ const stubCalendar = ({ insertFails = false, deleteFails = false } = {}) => {
     }
     // A GET for the event itself, or for the destination day's listing.
     if (path.includes(`/events/${oldId}`)) {
-      return new Response(JSON.stringify(existing), {
+      return new Response(JSON.stringify(event), {
         status: 200,
         headers: { 'content-type': 'application/json' },
       });
@@ -119,6 +119,62 @@ test('the refusal says it is a reschedule being refused, not a delete', async ()
       ),
     /cannot be rescheduled here/,
   );
+});
+
+/**
+ * The prefix says this tool once made an event with that id, not that what is
+ * there now is still only that. Someone who used artist-mcp can add guests to
+ * their own event in Google Calendar, and the copy on a guest's calendar keeps
+ * the id; the musician can make an event the tool created repeat. Rescheduling
+ * deletes the original, so it is refused for exactly what a delete is refused
+ * for — it used to check the prefix and nothing else.
+ */
+const refusedWithoutWriting = async (event, pattern) => {
+  const { fetchImpl, calls } = stubCalendar({ event });
+  await assert.rejects(() => withFetch(fetchImpl, () => rescheduleEvent('t', move)), pattern);
+  assert.equal(
+    calls.filter((c) => c.startsWith('POST') || c.startsWith('DELETE')).length,
+    0,
+    'a refused reschedule still wrote something',
+  );
+};
+
+test('an invitation from someone else is refused, even under the artist prefix', async () => {
+  await refusedWithoutWriting(
+    {
+      ...existing,
+      organizer: { email: 'agnes@example.test', displayName: 'Anna', self: false },
+      attendees: [{ email: 'me@example.test', self: true }, { email: 'agnes@example.test' }],
+    },
+    /invitation from Anna, so it cannot be rescheduled here/,
+  );
+});
+
+test('a whole recurring series is refused, even under the artist prefix', async () => {
+  await refusedWithoutWriting(
+    { ...existing, recurrence: ['RRULE:FREQ=WEEKLY'] },
+    /whole recurring series, which cannot be rescheduled here/,
+  );
+});
+
+test('an entry that is not an ordinary event is refused, even under the artist prefix', async () => {
+  await refusedWithoutWriting(
+    { ...existing, eventType: 'outOfOffice' },
+    /outOfOffice entry, not an ordinary event, so it cannot be rescheduled here/,
+  );
+});
+
+test('an event the musician organises, with guests, can still be rescheduled', async () => {
+  const { fetchImpl, calls } = stubCalendar({
+    event: {
+      ...existing,
+      organizer: { email: 'me@example.test', self: true },
+      attendees: [{ email: 'me@example.test', self: true, organizer: true }, { email: 'band@example.test' }],
+    },
+  });
+  await withFetch(fetchImpl, () => rescheduleEvent('t', move));
+  assert.equal(calls.filter((c) => c.startsWith('POST')).length, 1);
+  assert.equal(calls.filter((c) => c.startsWith('DELETE')).length, 1);
 });
 
 /**

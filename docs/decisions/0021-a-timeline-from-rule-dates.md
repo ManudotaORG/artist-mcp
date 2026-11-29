@@ -10,18 +10,18 @@ unattended) and **retires the calendar projection** in the custom pack's
 
 The first draft kept rule dates attended and left the projection alone. The
 owner changed both: the digest is to set worked-out dates on its own, and the
-tasks are to leave Ruben's calendar.
+tasks are to leave the musician's calendar.
 
 ## Why
 
-Ruben asked for his tasks on a timeline, like a Gantt chart, following the rules
+The musician asked for their tasks on a timeline, like a Gantt chart, following the rules
 the calendar projection already uses.
 
-**The projection was too much for Ruben.** His calendar is already busy, and
+**The projection was too much for the musician.** Their calendar is already busy, and
 task events on top of rehearsals and concerts made it harder to read, not
-easier. The timeline moves the tasks somewhere he looks at on purpose. That also
-changes what his calendar *is*: once the tool stops filling it, every event in it
-was put there by Ruben, or by the tool because he asked for that event. That is
+easier. The timeline moves the tasks somewhere they look at on purpose. That also
+changes what their calendar *is*: once the tool stops filling it, every event in it
+was put there by the musician, or by the tool because they asked for that event. That is
 worth more to the digest than the projection was, because `policy:tasks` could
 never read a deadline back out of a calendar the tool had itself written.
 
@@ -53,8 +53,8 @@ project page has to state.
 Matched by wording alone, about 21 of the 126 undated open tasks look like one of
 these rules (11 on sending parts, 9 on score work, 5 on learning, 3 on cuts; a
 few match twice). That takes the timeline from about 36 tasks to about 55. It
-will not date most of Ruben's work, and the view must say so. Coverage grows only
-as Ruben adds rules to the reference page.
+will not date most of the musician's work, and the view must say so. Coverage grows only
+as the musician adds rules to the reference page.
 
 ## The decision
 
@@ -63,7 +63,7 @@ Three changes, which only make sense together:
 1. **The digest writes rule dates into empty `Frist` cells on its own**, marked
    as worked out by a rule. The view never runs a rule itself.
 2. **The tool stops putting tasks into the calendar.** The calendar write tools
-   stay, for an event Ruben asks for.
+   stay, for an event the musician asks for.
 3. **The task view gets a Zeitplan tab**, which is where tasks are seen in time,
    with the calendar's sliding rule applied for drawing only.
 
@@ -71,17 +71,17 @@ Three changes, which only make sense together:
 
 **Why on the page, and not computed for the view.** Applying a rule takes three
 judgements no deterministic code can make: whether a task *is* the rule's task
-("Stimmen an Daria" is the parts rule, "Stimmen der Sänger klären" is not),
+("Stimmen an Dora" is the parts rule, "Stimmen der Sänger klären" is not),
 which category and format the project is (the cuts rule applies to operas, the
 ornaments rule to Baroque operas), and where the anchor is written (Probenbeginn
 is often on a schedule page, not on the CL Aufgaben page). The web app calls no
 model, and storing session-made dates beside the snapshot would be a second
 record of when work is due, outside OneNote. Written into the `Frist` cell, the
-date is read by the digest, the view and Ruben in OneNote alike.
+date is read by the digest, the view and the musician in OneNote alike.
 
 **Why unattended now.** 0018 kept worked-out dates attended because a wrong one
 looks like a real one. What changes that is what the timeline needs: dates that
-appear without Ruben having to ask, every morning, as the pages change. A rule
+appear without the musician having to ask, every morning, as the pages change. A rule
 date is also the cheapest wrong date to catch. It names its rule and anchor in
 the cell, so a wrong one is wrong visibly, and `undo_write` removes it by id.
 The failure 0018 weighed against ticks — an open task dropping off every list —
@@ -95,7 +95,7 @@ The bar, in `role:digest` beside step 4b:
 - **Only from a rule the reference page records, and an anchor read on a page.**
   The anchor is a full date written on the project's pages — the CL Aufgaben
   page or the one page holding the schedule — and the cell names the page it
-  came from. Where no page gives the anchor, an event in Ruben's own calendar
+  came from. Where no page gives the anchor, an event in the musician's own calendar
   may (decided 2026-11-23, below). An anchor from a mail is never enough. Where the rule applies and no anchor is written anywhere,
   nothing is written, and the digest names the missing date as the next thing
   to find out. That is the reference page's own rule.
@@ -115,14 +115,14 @@ The bar, in `role:digest` beside step 4b:
 - **Kept current.** A cell in that format, still reading exactly as the tool
   wrote it, may be re-dated unattended when the rule worked out again from the
   page's current anchor gives a different date. That is the same condition
-  `undo_write` uses. A cell Ruben has edited is his, and is never re-dated.
+  `undo_write` uses. A cell the musician has edited is theirs, and is never re-dated.
 - **At most ten a run, earliest first.** The first run on a season will find
   about twenty, so the cap spreads the backfill over two or three mornings
   instead of refusing it. This is separate from the five mail dates, whose
   "more means none" rule stays: many mail dates in one night suggests a
   misreading, many rule dates on the first night does not.
 - **Each one is one line in the digest** under *Über Nacht geschrieben*:
-  `Stimmen an Daria → 01.09.2026 (2 Mon. vor Konzert 01.11., Probenplan) · w_8f2c`.
+  `Stimmen an Dora → 01.09.2026 (2 Mon. vor Konzert 01.11., Probenplan) · w_8f2c`.
   Ten writes are ten lines. How to undo is said once under the heading, not per
   line.
 - **Cost.** Only candidates on pages the digest already reads for changes, plus
@@ -130,23 +130,23 @@ The bar, in `role:digest` beside step 4b:
   About thirty requests on the first night of a season notebook, a handful on a
   normal one.
 
-### 2. The calendar is Ruben's again
+### 2. The calendar is the musician's again
 
 - **No more projection.** The reconciliation in `policy:tasks` — "Open and
   dated, with no event anywhere: offer to create one", sliding overdue events,
   retiring done ones — is retired. No session offers to put a task into the
   calendar, and the digest already never writes to it.
-- **The calendar tools stay**, under the grants Ruben already gave:
+- **The calendar tools stay**, under the grants the musician already gave:
   `create_calendar_event`, `edit_calendar_event`, `reschedule_calendar_event`
   and `delete_calendar_event`, with every confirmation 0001 and 0013 set. They
-  are used when Ruben asks for an event — "trag mir die Probe ein", "verschieb
+  are used when the musician asks for an event — "trag mir die Probe ein", "verschieb
   das auf Donnerstag" — and the rule that an event is created only on a request
   for that event is the whole change.
-- **The events already projected stay where they are.** Ruben cleans them up
-  himself. No session offers a cleanup or deletes one unasked; if he asks to
+- **The events already projected stay where they are.** the musician cleans them up
+  themselves. No session offers a cleanup or deletes one unasked; if they ask to
   remove a particular one, the existing delete does it.
 - **The calendar becomes evidence the digest may read.** Every event in it is
-  Ruben's or was made for him, including the `artist` events projected before
+  the musician's or was made for them, including the `artist` events projected before
   this record: those stay valid, and only new ones stop. `policy:evidence`
   still holds: an event corroborates a page or fills a gap in it, and never
   replaces it. "Never read a deadline back out of a calendar" is dropped.
@@ -162,8 +162,8 @@ In 0020's view, built on a `cells` map added to the shared parser.
 - **Bars where a duration is written, markers elsewhere.** `policy:tasks`
   draws work that takes time as a span ending on the ideal date, with a
   duration the notebook records and never a guessed one. The rules table on
-  `CL Projekt-Etappen Übersicht` gains a `Dauer` column, filled by Ruben — it
-  is his page, and `onenote-edit` cannot touch it anyway. A rule with a Dauer
+  `CL Projekt-Etappen Übersicht` gains a `Dauer` column, filled by the musician — it
+  is their page, and `onenote-edit` cannot touch it anyway. A rule with a Dauer
   writes a span into the cell (`15.–29.09.2026`), drawn as a bar; a rule
   without one, and every date someone wrote, is a marker on its day. A
   duration written against a single task on its page counts the same way.
@@ -175,7 +175,7 @@ In 0020's view, built on a `cells` map added to the shared parser.
   drawn from tomorrow, keeping its length, and labelled "überfällig seit
   <Datum>". Nothing is written: the page keeps its date. Where several slid
   tasks pile up on one day, the day says how many. The rule that used to keep
-  overdue events in front of Ruben on his calendar now does it here.
+  overdue events in front of the musician on their calendar now does it here.
 - **A tick takes a task off.** An unsettled task is not drawn; it stays under
   Zu klären, as in every other view.
 - **A worked-out date looks different from a written one.** The marker is
@@ -225,7 +225,7 @@ In 0020's view, built on a `cells` map added to the shared parser.
   rule and anchor, a cell with a written date left alone, a missing anchor
   named rather than guessed, and each write's `undo_write` working. Then a
   second watched run that re-dates one cell after its anchor is moved on a
-  scratch page, and leaves alone one Ruben edited.
+  scratch page, and leaves alone one the musician edited.
 - A session asked to "plan the tasks" offering no calendar event; asked to "trag
   die Probe ein", creating one.
 - The tab checked at 375 px.
@@ -267,21 +267,21 @@ longer has to earn its place against being read every morning.
   (no projection, calendar events as evidence, time rules moved to the Zeitplan) and a "(Regel: …)" cell named as worked
   out; `role:project-manager` follows; the scheduled and watched digest
   prompts gain "Fristen setzen: aus Mails (4b) und aus Regeln (4c)". The
-  scheduled prompt is pasted into ChatGPT by hand, so it changes when Ruben
+  scheduled prompt is pasted into ChatGPT by hand, so it changes when the musician
   pastes it.
 
 Not yet verified: the watched digest run, and anything on hosted.
 
 ## Open questions for the owner
 
-1. **The `Dauer` values** are Ruben's to fill in on the reference page. Until
-   he does, the timeline is markers.
+1. **The `Dauer` values** are the musician's to fill in on the reference page. Until
+   they do, the timeline is markers.
 
 Decided 2026-11-23: the format is as short as above; the old calendar events
-are Ruben's to clean up; durations are wanted, from a `Dauer` column.
+are the musician's to clean up; durations are wanted, from a `Dauer` column.
 
-**Decided 2026-11-23, later: a rule may count back from Ruben's calendar.**
-Once the calendar holds only his events, a Probenbeginn on it is a date he
+**Decided 2026-11-23, later: a rule may count back from the musician's calendar.**
+Once the calendar holds only their events, a Probenbeginn on it is a date they
 decided, and the notebook already does this by hand ("gerechnet: mind. 2
 Wochen vor dem 05.10.2026, dem Beginn des Kalenderblocks …"). In `role:digest`
 4c, only where no page gives the anchor and the prompt says "Kalender: lesen":

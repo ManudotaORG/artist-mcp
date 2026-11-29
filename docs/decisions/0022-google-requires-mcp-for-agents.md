@@ -73,14 +73,14 @@ MCP GA. Unresolved until tried.
   their own account is unclear; deleting Google lines on
   `artist-mcp disconnect google` is cheap and removes the question.
 - **The unattended digest reads mail on a schedule.** 2(a) allows "active,
-  user-authorized tasks"; a schedule Ruben set up, reading what its prompt
+  user-authorized tasks"; a schedule the musician set up, reading what its prompt
   names, is that. Worth stating in the docs rather than assuming.
 - Nothing here trains on data, builds embeddings, or scrapes.
 
 ## Availability: preview-only for personal accounts, so far
 
 Found 2026-11-25: the Gmail MCP server is open only through the Workspace
-Developer Preview Program, which needs a Workspace account. Ruben and the owner
+Developer Preview Program, which needs a Workspace account. The musician and the owner
 use personal (@gmail.com) accounts, so the spike cannot run on them yet.
 
 The signs that it opens before enforcement: Google's notice speaks of the
@@ -116,12 +116,12 @@ so the ways to keep them, most reliable first:
    Preview, the stage at which gaps are collected. Costs nothing; promises
    nothing.
 2. **The file on the OneNote page.** Read through Microsoft with
-   `read_page_attachment`, untouched by Google's rules. Ruben drags it from
+   `read_page_attachment`, untouched by Google's rules. The musician drags it from
    Gmail onto the page, or, if Microsoft still offers it, forwards the mail to
-   `me@onenote.com`. Works for certain; costs Ruben a step per document.
+   `me@onenote.com`. Works for certain; costs the musician a step per document.
 3. **A button in the web app, outside the AI**, on its own non-agent OAuth
    client calling Gmail's REST API, as Google's announcement allows for
-   "traditional" features: Ruben clicks to put a mail's attachment on the
+   "traditional" features: the musician clicks to put a mail's attachment on the
    project page. Two objections, neither settled: the addendum forbids
    obfuscating to avoid classification, and a copy whose purpose is that the AI
    reads it may count as that; and it is the first feature to move content
@@ -285,7 +285,7 @@ against. The question goes to Google before any building starts.
 Enrolment would not be enough either. The preview programme's terms say
 features "may not be included in public applications prior to the General
 Availability (GA) announcement", and forbid giving pre-GA access to end users
-outside your own domain. The published package and hosted both serve Ruben, so
+outside your own domain. The published package and hosted both serve the musician, so
 neither could use the servers until GA, whatever the spike shows. The guide
 gives no GA date. The preview page says features "usually stay in the program
 for 3-6 months". The guide's "personal mode" quick setup creates a client for

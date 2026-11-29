@@ -3,7 +3,7 @@
 Status: **accepted 2026-11-29, built in #294, not yet applied to production.**
 From finding 3 of the 2026-11-29 adversarial review (recorded in
 [scope.md](../scope.md)), and the reviewer's second pass over #294. The owner set
-the constraint every choice here answers to: **no hosted user, Ruben included,
+the constraint every choice here answers to: **no hosted user, the musician included,
 may lose access because of this change.**
 
 ## What was wrong
@@ -44,8 +44,8 @@ Replaying a redeemed authorization code was refused but revoked nothing.
 
 There is no absolute cap. Whoever holds a stolen refresh token keeps access for
 as long as they keep refreshing and nobody presents an older token in the same
-family. A cap, say a year from consent, would end Ruben's connection on a
-schedule even while he uses it daily, which is what the owner ruled out.
+family. A cap, say a year from consent, would end the musician's connection on a
+schedule even while they use it daily, which is what the owner ruled out.
 
 What limits the risk instead:
 - Reuse detection ends a stolen line as soon as the real client refreshes after

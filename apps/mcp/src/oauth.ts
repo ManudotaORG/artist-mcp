@@ -1,34 +1,12 @@
 /**
- * Getting and keeping provider credentials, without a server holding anything.
+ * Getting and keeping provider credentials on this machine: consent in the
+ * browser, the code caught by a loopback listener, the refresh token stored
+ * locally (see tokens.ts).
  *
- * Consent happens in the user's browser and the authorization code comes back
- * to a loopback listener that exists for the seconds it takes to catch it. The
- * refresh token then lives on this machine (see tokens.ts) and is exchanged for
- * access tokens here. No credential of the user's ever reaches a server of ours,
- * which is the entire point of the change — see #22.
- *
- * The two providers differ in the one way that has always mattered here, and
- * getting it backwards breaks exactly one of them, silently:
- *
- *   Microsoft rotates. Every exchange returns a new refresh token and kills the
- *   old one, so the replacement must be stored before it is used for anything.
- *   Miss that and the connection dies on the *next* call, far from the cause.
- *
- *   Google reuses. An ordinary refresh returns no refresh token at all and the
- *   original stays valid, so there is normally nothing to write back.
- *
- * Storing whatever comes back, before doing anything else with it, handles both
- * without branching on the provider — the same resolution the edge function
- * reached for the hosted design.
- *
- * Google needs a client secret even here. Its Desktop client type refuses the
- * exchange without one, while the client types that need no secret are the ones
- * where the loopback redirect is deprecated, so no client type offers both.
- * That secret ships in this package and is readable by anyone who installs it.
- * It is not a hole — PKCE is what binds the authorization code to this request,
- * and the secret adds no protection — but it is not a secret either, and the
- * documentation should not pretend otherwise. Established by
- * scripts/spike-pkce.mjs on 2026-08-14.
+ * Whatever refresh token comes back is stored before anything else, which
+ * handles a provider that may rotate and one (Google) that reuses without
+ * branching on either. Google's Desktop client needs a client secret, which is
+ * not secret: PKCE binds the code.
  */
 
 import { spawn } from 'node:child_process';
@@ -47,11 +25,7 @@ import {
   updateRefreshToken,
 } from './tokens.js';
 
-/**
- * Fixed because Microsoft matches redirect URIs exactly, so the port is part of
- * what is registered and cannot be chosen at runtime. Google accepts any
- * loopback port, and takes this one for consistency.
- */
+/** Fixed: Microsoft matches redirect URIs exactly, port included. */
 const REDIRECT_PORT = 8765;
 const REDIRECT_URI = `http://localhost:${REDIRECT_PORT}/callback`;
 
@@ -65,37 +39,22 @@ export type ProviderConfig = {
   readonly scope: string;
   readonly clientId: string;
   /**
-   * Google alone needs a client secret, and it is not compiled in — it is
-   * fetched at connect time and cached with the tokens, so it is passed to the
-   * exchange rather than being part of this static configuration.
+   * Google alone needs a client secret; it is fetched at connect time and
+   * cached with the tokens, not compiled in.
    */
   readonly needsClientSecret: boolean;
   readonly extraAuthParams: Readonly<Record<string, string>>;
 };
 
-/**
- * Overridable so a development build can point at a separate app registration
- * without editing the source, matching how client.ts treats its endpoint.
- */
+/** Overridable so a development build can use a separate app registration. */
 const env = (name: string, fallback: string): string => process.env[name] ?? fallback;
 
 const SITE = 'https://artist-mcp.vercel.app';
 
 /**
- * Where Google's client secret comes from.
- *
- * It is not shipped in the package. The published tarball is public, and a live
- * Google credential sitting in it is something Google's own tooling objects to
- * finding — so the value is served from the web app instead, from an endpoint
- * that is deliberately open. That is not a downgrade: the value reaches every
- * user's machine either way, and PKCE is what actually binds the authorization
- * code. What it buys is a value that can be rotated without publishing a new
- * version and waiting for every install to upgrade.
- *
- * Staging builds read it from production too. They used to read it from the
- * staging website, and when that was retired (#194) every staging install lost
- * the ability to connect Google. The npm dist-tag outlived the site it pointed
- * at, and there is one deployment to ask now.
+ * Where Google's client secret comes from: served openly by the production web
+ * app rather than shipped in the public tarball, so it can be rotated without a
+ * release.
  */
 const configEndpoint = (): string => {
   const site = process.env.ARTIST_MCP_SITE ?? SITE;
@@ -104,21 +63,13 @@ const configEndpoint = (): string => {
 
 type GoogleClientConfig = {
   secret: string;
-  /**
-   * Days a refresh token lives, when the deployment states a limit. Absent
-   * means it states none, which is what a verified app should say (#94).
-   */
+  /** Days a refresh token lives, when the deployment states a limit. */
   refreshTokenDays?: number;
 };
 
 /**
- * Fetched once and cached beside the tokens, because Google demands the secret
- * on every refresh — a connection that only works while our web app is up would
- * be a worse dependency than the one this whole change removes.
- *
- * The token lifetime rides along on the same request rather than a second one:
- * it is published for the same reason the secret is, and it is only ever wanted
- * at the moment the secret already is.
+ * Fetched once and cached beside the tokens: Google demands the secret on every
+ * refresh. The token lifetime rides on the same request.
  */
 const fetchGoogleClientConfig = async (): Promise<GoogleClientConfig> => {
   let res: Response;
@@ -144,9 +95,8 @@ const fetchGoogleClientConfig = async (): Promise<GoogleClientConfig> => {
   const days = body.google_refresh_token_days;
   return {
     secret: body.google_client_secret,
-    // Validated here as well as at the endpoint, because this is what decides
-    // whether a date is written into the token file. A value that is not a
-    // usable number is treated as no limit stated, never as zero days.
+    // A value that is not a usable number means no limit stated, never zero
+    // days.
     refreshTokenDays: typeof days === 'number' && Number.isFinite(days) && days > 0 ? days : undefined,
   };
 };
@@ -155,12 +105,8 @@ const fetchGoogleClientSecret = async (): Promise<string> =>
   (await fetchGoogleClientConfig()).secret;
 
 /**
- * When a connection made now will stop being honoured, if the deployment says
- * a limit applies.
- *
- * Best-effort on purpose. The expiry warning is an extra, and a deployment that
- * cannot be reached must not stop someone connecting — so a failure here
- * records no expiry, which warns about nothing, rather than refusing consent.
+ * When a connection made now will lapse, if the deployment states a limit.
+ * Best-effort: a failure records no expiry rather than refusing consent.
  */
 const statedExpiry = async (
   provider: ProviderName,
@@ -180,17 +126,10 @@ const statedExpiry = async (
 };
 
 /**
- * The extra scope each granted write needs, on top of the read-only set.
- *
- * Kept out of `PROVIDERS.scope` on purpose: that list is what every user is
- * asked for, and a write scope belongs behind a grant rather than on everyone's
- * consent screen. `test/google-scopes` asserts exactly that.
- *
- * `calendar.events` is read and write over all events, including update and
- * delete, because Google publishes no insert-only Calendar scope — insert and
- * delete accept the identical four. The narrowing this cannot do at the
- * provider is done by the operation table instead. See
- * docs/decisions/0001-opt-in-calendar-writes.md.
+ * The extra scope each granted write needs, kept out of `PROVIDERS.scope` so a
+ * write scope is asked for only behind a grant (`test/google-scopes`).
+ * `calendar.events` allows update and delete too; the operation table does the
+ * narrowing.
  */
 export const WRITE_SCOPES: Readonly<
   Record<WriteCapability, { readonly provider: ProviderName; readonly scopes: readonly string[] }>
@@ -199,43 +138,26 @@ export const WRITE_SCOPES: Readonly<
     provider: 'google',
     scopes: ['https://www.googleapis.com/auth/calendar.events'],
   },
-  // The same scope, because Google has only one: events.insert and
-  // events.delete accept the identical four. Granting delete after create
-  // therefore needs no new consent screen at all, which is the one convenience
-  // that follows from the scopes being this coarse.
+  // The same scope: Google has only one.
   'calendar-delete': {
     provider: 'google',
     scopes: ['https://www.googleapis.com/auth/calendar.events'],
   },
-  // The opposite case, and the reason this table now names a provider at all.
-  // `Notes.Create` creates pages and cannot modify or delete one, so the
-  // narrowing the calendar rows had to do in our own code is done here by
-  // Microsoft. Asking for `Notes.ReadWrite` instead would hand back exactly
-  // the position 0001 was stuck in. See docs/decisions/0003-onenote-writes.md.
+  // `Notes.Create` creates pages and cannot modify or delete one, so Microsoft
+  // does the narrowing.
   'onenote-create': { provider: 'microsoft', scopes: ['Notes.Create'] },
-  // The same scope: creating a section is within `Notes.Create`, and renaming
-  // or deleting one is not. See docs/decisions/0011-creating-sections.md.
+  // Creating a section is within `Notes.Create`; renaming or deleting one is
+  // not.
   'onenote-create-section': { provider: 'microsoft', scopes: ['Notes.Create'] },
-  // Named in the body of Microsoft's own 403 for PATCH and DELETE, and absent
-  // from the documentation for the operations it enables — the permissions
-  // table for page-delete lists only Notes.ReadWrite and Notes.ReadWrite.All,
-  // and says higher privileges are "not available" for a personal account,
-  // while a personal account edits with this one. Treat that reference as
-  // describing intent and probe for behaviour; scripts/spike-onenote-patch.mjs
-  // is that probe.
-  //
-  // Enforced per-app, not per-scope-holder: a page another application created
-  // is refused with 403 40006, and one the musician wrote with 401 40003.
-  // Consent for it folds in Notes.Create unasked, observed on every run.
+  // Enforced per app: a page another application created is refused with 403
+  // 40006, one the musician wrote with 401 40003. Consent for it includes
+  // Notes.Create.
   'onenote-edit': { provider: 'microsoft', scopes: ['Notes.ReadWrite.CreatedByApp'] },
 };
 
 /**
- * What to ask consent for, given what this install was granted.
- *
- * Asked at connect time and never widened afterwards: a refresh token carries
- * the scopes it was granted with, so granting a write after connecting means
- * reconnecting, not a quieter upgrade.
+ * Asked at connect time and never widened: a refresh token carries the scopes
+ * it was granted with.
  */
 export const scopesFor = (
   provider: ProviderName,
@@ -244,12 +166,7 @@ export const scopesFor = (
   const base = PROVIDERS[provider].scope;
   if (grants.length === 0) return base;
 
-  // Filtered by provider, not merely looked up. Until OneNote there was only
-  // one provider that could be widened, and `provider !== 'google'` said so
-  // directly; with two, that shortcut would have asked Microsoft for a Calendar
-  // scope and Google for `Notes.Create`. Both are rejected at the authorize
-  // endpoint, so the failure would have landed on the consent screen of a user
-  // who had done nothing wrong.
+  // Filtered by provider, or Microsoft would be asked for a Calendar scope.
   const extra = grants
     .map((name) => WRITE_SCOPES[name])
     .filter((entry) => entry !== undefined && entry.provider === provider)
@@ -275,17 +192,9 @@ export const PROVIDERS: Readonly<Record<ProviderName, ProviderConfig>> = {
     label: 'Google',
     authorize: 'https://accounts.google.com/o/oauth2/v2/auth',
     token: 'https://oauth2.googleapis.com/token',
-    // The one place these are declared. A second copy lived in the edge
-    // function that served pre-1.0 installs, and had to be kept in step
-    // because its refresh spent it; that function is gone.
-    //
-    // Events rather than the whole calendar: events are the evidence, and the
-    // broader scope would also hand over metadata and sharing ACLs nothing
-    // reads. calendarlist.readonly is the exception, and it is read-only: it
-    // names which calendars exist, without which "the day as it stands" quietly
-    // means "the day on primary" for anyone keeping gigs on a second calendar,
-    // and we could not detect that one exists in order to say so. See
-    // docs/decisions/0001-opt-in-calendar-writes.md.
+    // Events, not the whole calendar. calendarlist.readonly names which
+    // calendars exist, so an absence on primary is not reported as an absence
+    // everywhere.
     scope: [
       'https://www.googleapis.com/auth/gmail.readonly',
       'https://www.googleapis.com/auth/calendar.events.readonly',
@@ -309,25 +218,11 @@ const pkcePair = (): { verifier: string; challenge: string } => {
   return { verifier, challenge: createHash('sha256').update(verifier).digest('base64url') };
 };
 
+/** Best-effort: the URL is printed either way. */
 /**
- * Best-effort. A browser that does not open is an inconvenience, not a failure —
- * the URL is printed either way and pasting it works identically.
- */
-/**
- * How to hand a URL to the desktop's browser, per platform.
- *
- * Separated from the spawn so it can be asserted for every platform from any
- * platform — the bug below only ever appeared on Windows, where none of this
- * suite runs.
- *
- * Windows does **not** go through `cmd`. It used to: `spawn('start', [url],
- * { shell: true })` runs `cmd /c start <url>`, and cmd reads `&` as a command
- * separator, so an authorize URL built by URLSearchParams was chopped at the
- * first parameter. The browser received `...authorize?client_id=...` with no
- * scope, response_type or redirect_uri, and Microsoft answered AADSTS900144.
- * Quoting it for cmd is possible and fiddly; `rundll32 url.dll` opens the
- * default handler with no shell involved, so there is no escaping to get
- * wrong.
+ * How to hand a URL to the desktop's browser, per platform. Windows uses
+ * `rundll32 url.dll`, not `cmd /c start`, which reads `&` as a command
+ * separator and cuts the authorize URL short.
  */
 export const browserOpener = (
   os: string,
@@ -350,11 +245,7 @@ const openBrowser = (url: string): void => {
   }
 };
 
-/**
- * Serves exactly one request, then stops listening. The browser gets a readable
- * page in both outcomes so nobody is left on a connection error wondering
- * whether it worked.
- */
+/** Serves exactly one request, then stops listening. */
 const awaitCode = (expectedState: string): Promise<string> =>
   new Promise((resolve, reject) => {
     const server = createServer((req, res) => {
@@ -413,11 +304,7 @@ const awaitCode = (expectedState: string): Promise<string> =>
 export type TokenResponse = {
   access_token?: string;
   refresh_token?: string;
-  /**
-   * Seconds. Unused on this machine, which refreshes on every call and so
-   * never has to decide whether a token is still good; the hosted server
-   * caches and does.
-   */
+  /** Seconds. */
   expires_in?: number;
   scope?: string;
   error?: string;
@@ -425,21 +312,12 @@ export type TokenResponse = {
 };
 
 /**
- * Both providers explain a 4xx in the body. Throwing that away makes every
- * failure look identical, which cost real time on the hosted side, so the
- * provider's own words are used whenever it sends any.
- *
- * Exported because the hosted server performs the same exchange against the
- * same providers, and the error semantics below are the part worth not
- * reimplementing: which failures mean reconnect and which do not is a
- * distinction that took a while to get right.
+ * Both providers explain a 4xx in the body, so their words are used. Shared
+ * with the hosted server, for which failures mean reconnect.
  */
 /**
- * Appended by `postToken` to a failure the user can fix, and stripped again by
- * `accessTokenFor` when it has something better to say than "reconnect".
- *
- * One constant used by both, rather than each spelling the sentence out: the
- * stripping is only safe while the two cannot drift apart.
+ * Appended by `postToken` to a failure the user can fix, and stripped by
+ * `accessTokenFor` when it has something better to say.
  */
 export const RECONNECT_SUFFIX = '. Reconnect needed.';
 
@@ -467,9 +345,7 @@ export const postToken = async (
   const parsed = (await res.json().catch(() => ({}))) as TokenResponse;
 
   if (!res.ok) {
-    // invalid_grant is the expired-or-revoked case, and the only one the user
-    // can fix. Everything else is ours or the provider's to fix, and telling
-    // someone to reconnect would send them round a loop that never closes.
+    // invalid_grant (expired or revoked) is the only failure the user can fix.
     const reconnect = parsed.error === 'invalid_grant';
     throw new GraphError(
       `${config.label} rejected the sign-in: ${parsed.error_description ?? parsed.error ?? res.status}` +
@@ -482,12 +358,8 @@ export const postToken = async (
 };
 
 /**
- * Run consent for one provider and store what comes back. Resolves once the
- * connection is usable, so a caller can report success without a second check.
- *
- * Resolves to when the connection will lapse, where the provider states a
- * limit, so the caller can say so in the same breath as reporting success —
- * which is the only moment the user is definitely reading (#94).
+ * Run consent for one provider and store what comes back. Resolves to when the
+ * connection will lapse, if the provider states a limit.
  */
 export const connect = async (
   provider: ProviderName,
@@ -496,12 +368,8 @@ export const connect = async (
   const config = PROVIDERS[provider];
   const scope = scopesFor(provider, grants);
 
-  // Before the browser opens, so a configuration problem is reported while the
-  // user is still in the terminal rather than after they have consented.
-  //
-  // One fetch, whose result is carried to `statedExpiry` below. An override in
-  // the environment skips it, so the lifetime is looked up separately in that
-  // case — and only there, rather than making every connect pay for two calls.
+  // Before the browser opens, so a configuration problem is reported in the
+  // terminal.
   let fetched: GoogleClientConfig | undefined;
   let clientSecret: string | undefined;
   if (config.needsClientSecret) {
@@ -556,9 +424,7 @@ export const connect = async (
     );
   }
 
-  // After the exchange, not before it. A consent the user abandons must leave
-  // no trace, and an expiry measured from the moment the browser opened would
-  // be wrong by however long they spent on the consent screen.
+  // After the exchange: an abandoned consent leaves no trace.
   const expiresAt = await statedExpiry(provider, fetched);
 
   await saveProvider(provider, {
@@ -573,13 +439,8 @@ export const connect = async (
 };
 
 /**
- * Exchange the stored refresh token for an access token.
- *
- * The write-back happens before the access token is returned, and that ordering
- * is the whole reason this is not three lines. Microsoft has already invalidated
- * the old refresh token by the time this responds, so returning first and
- * storing later would leave a window where a crash costs the user their
- * connection with no server-side copy to restore it.
+ * Exchange the stored refresh token for an access token. A refresh token that
+ * comes back is stored before the access token is returned.
  */
 export const accessTokenFor = async (provider: ProviderName): Promise<string> => {
   const config = PROVIDERS[provider];
@@ -592,10 +453,8 @@ export const accessTokenFor = async (provider: ProviderName): Promise<string> =>
     );
   }
 
-  // Cached at connect time. Only fetched here for a connection stored before
-  // this was cached, so an existing install does not need reconnecting — and
-  // the result is written back, or that install would fetch it again on every
-  // refresh and depend on our web app for as long as it lived.
+  // Cached at connect time; fetched and written back here only for a connection
+  // stored before it was cached.
   let clientSecret: string | undefined;
   if (config.needsClientSecret) {
     clientSecret = process.env.ARTIST_MCP_GOOGLE_CLIENT_SECRET ?? stored.clientSecret;
@@ -612,25 +471,15 @@ export const accessTokenFor = async (provider: ProviderName): Promise<string> =>
       {
         grant_type: 'refresh_token',
         refresh_token: stored.refreshToken,
-        // What this connection actually carries, not what the current build would
-        // ask for. A refresh requesting more than the grant carries is rejected,
-        // so using config.scope here breaks every existing connection the moment
-        // a scope is added to the product — an hour later, in a session, far from
-        // the change that caused it.
+        // What this connection carries, not what this build would ask for: a
+        // refresh requesting more than the grant is rejected.
         scope: stored.scope,
       },
       clientSecret,
     );
   } catch (err) {
-    // Only the reconnect case is worth explaining, and only here. postToken is
-    // shared with the hosted server and knows nothing about this machine's
-    // token file, so the sentence that needs the connection's own age is added
-    // where the connection is, rather than by widening that signature.
     if (err instanceof GraphError && err.reconnectNeeded) {
-      // The generic advice is dropped, not added to. What follows says the same
-      // thing with the connection's own dates in it, and "Reconnect needed."
-      // immediately ahead of "Reconnect with:" reads like a stutter in the one
-      // message this whole change exists to make legible.
+      // The generic advice is replaced, not added to.
       const reported = err.message.endsWith(RECONNECT_SUFFIX)
         ? err.message.slice(0, -RECONNECT_SUFFIX.length)
         : err.message;

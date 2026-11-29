@@ -1,20 +1,9 @@
 /**
- * The tasks on a CL Aufgaben page, in the page's own words.
- *
- * `map_notes` with `tasks: true` reads one page per section, the project's CL
- * Aufgaben page, and returns what this extracts from it. See
- * docs/decisions/0014-tasks-on-map-notes.md.
- *
- * Facts only. No date is parsed, no urgency ranked, no task called overdue or
- * stale: that is `policy:tasks`, applied by the model. What this does decide is
- * shape — which text is a task, which cells belong to it, and when the page is
- * not in a shape that can be read reliably. That last one is said, never
- * absorbed: `policy:tasks` is explicit that untracked work is not absent work,
- * so a task this cannot place must not simply vanish from the answer.
- *
- * A task is a to-do tag (0008). In a table OneNote moves the tag from the
- * paragraph onto a `span` in the cell; `htmlToText` follows it there, and so
- * does this, by going through `htmlToText` for every piece of text.
+ * The tasks on a CL Aufgaben page, in the page's own words (0014). Facts only:
+ * no date parsed, no urgency ranked, which is `policy:tasks`'s job. What this
+ * decides is shape, and a page it cannot read reliably is said, never absorbed.
+ * A task is a to-do tag; in a table OneNote moves it onto a `span`, which
+ * `htmlToText` follows.
  */
 import { FANOUT_LIMIT, graphGet, mapWithConcurrency } from './api.js';
 import {
@@ -35,18 +24,15 @@ export type PageTask = {
   /** For a task in a table: the rest of its row, labelled by the header row. */
   details: string | null;
   /**
-   * For a task in a table: the other cells of its row by header, each as its
-   * text — the same cells `details` joins, kept apart so a reader can take one
-   * without splitting a line whose cells may themselves hold "·" or ":". An
-   * empty cell is "". A header used twice gets its column number. Null for a
-   * task on a line.
+   * For a task in a table: the other cells of its row by header, kept apart
+   * from `details` because a cell may hold "·" or ":". Empty cells are ""; a
+   * repeated header gets its column number. Null for a task on a line.
    */
   cells: Record<string, string> | null;
   /**
-   * For an open task whose own row or line says it is done, handed on, or
-   * unsettled: that clause, in the page's words. `policy:tasks` calls such a
-   * task unsettled — neither open nor done — and it stays that way until the
-   * musician settles it. Null otherwise.
+   * For an open task whose own row or line says it is done, handed on or
+   * unsettled: that clause, in the page's words. Such a task is unsettled until
+   * the musician settles it.
    */
   unsettled: string | null;
   /** For an open task whose status cell says it is done: that word. The tag stands; the cell is out of date. */
@@ -54,12 +40,9 @@ export type PageTask = {
 };
 
 /**
- * A task handed on to someone, which the musician counts as done.
- *
- * Two places record it. A delegation table — one with an "Übergeben an" column,
- * which the Festivalleitung template carries — records it as a row. Anywhere
- * else it is a ticked task whose line names who it went to, the convention
- * `policy:tasks` sets: "→ übergeben an <Name>, <Datum>".
+ * A task handed on to someone, which the musician counts as done: a row in a
+ * table with an "Übergeben an" column, or a ticked task whose line reads "→
+ * übergeben an <Name>, <Datum>".
  */
 export type DelegatedTask = {
   text: string;
@@ -88,11 +71,8 @@ const TAG = /data-tag="[^"]*\bto-do\b/i;
 const CHECKBOX = /^(?:- )?\[( |x)\] /;
 
 /**
- * The outermost elements named `tag` in `html`, each as its full markup, in
- * order, with where each one starts and ends.
- *
- * Depth-counted rather than matched lazily, because a table nested in a cell
- * would otherwise end the outer table at the inner one's close.
+ * The outermost elements named `tag`, with where each starts and ends.
+ * Depth-counted, so a table nested in a cell does not end the outer one.
  */
 const outermost = (html: string, tag: string): { start: number; end: number; html: string }[] => {
   const found: { start: number; end: number; html: string }[] = [];
@@ -130,12 +110,8 @@ const cellText = (cell: string): string =>
   );
 
 /**
- * The tagged lines in a fragment, as `htmlToText` marks them.
- *
- * Exported because this is what a task's text *is*: the snapshot, `map_notes`
- * and the digest all name a task by it, so anything that finds a task again
- * to change it — `update_row`'s row match, the task view's tick (0023) — has
- * to compare against this, not against a text function of its own.
+ * The tagged lines in a fragment. This is what a task's text is, so anything
+ * that finds a task again to change it compares against this.
  */
 export const taggedLines = (html: string): { text: string; done: boolean }[] =>
   htmlToText(html)
@@ -146,34 +122,23 @@ export const taggedLines = (html: string): { text: string; done: boolean }[] =>
     .filter(({ text }) => text !== '');
 
 /**
- * A header cell that names a task column, for spotting a task table nobody
- * tagged. The whole cell, not a word in it: the live pages use one-cell tables
- * as boxes of prose, and key-value tables whose cells mention "Aufgaben" in
- * passing, and matching a word in those flagged a dozen tables per notebook
- * that hold no tasks. Found on the first live run.
+ * A header cell that names a task column, matched on the whole cell: prose and
+ * key-value tables mention "Aufgaben" in passing.
  */
 const TASK_HEADER = /^(aufgaben?|tasks?|to-?dos?)$/i;
 
 type RawTask = Omit<PageTask, 'unsettled' | 'stale_status'>;
 type TableRead = { tasks: RawTask[]; delegated: DelegatedTask[]; problems: string[] };
 
-/**
- * A cell that records nothing. The templates fill an unknown field with
- * `UNKNOWN`, so a delegation table copied from one and never filled in is rows
- * of it — found live on `CL Aufgaben — Montepulciano`, whose two rows are
- * placeholders and not two handovers.
- */
+/** A cell that records nothing, such as a template's `UNKNOWN`. */
 const blank = (text: string): boolean => /^(|unknown|ungeklärt|tbc|—|–|-)$/i.test(text.trim());
 
 /** The column whose header matches, or -1. */
 const column = (header: string[], pattern: RegExp): number => header.findIndex((cell) => pattern.test(cell));
 
 /**
- * A delegation table: each filled row is a handover, counted as done.
- *
- * A row needs both a task and a recipient to be one. A task with no recipient
- * was meant to be handed on and is not recorded as having been, so it is said
- * rather than counted either way.
+ * Each filled row of a delegation table is a handover, counted as done. A task
+ * with no recipient is said, not counted.
  */
 const readDelegations = (rows: string[][], header: string[], where: string): TableRead => {
   const taskAt = Math.max(0, column(header, TASK_HEADER));
@@ -202,10 +167,8 @@ const readDelegations = (rows: string[][], header: string[], where: string): Tab
 };
 
 /**
- * A ticked task whose line records a handover, by the wording `policy:tasks`
- * sets: "übergeben an <Name>", optionally followed by a date. Only a ticked one:
- * an open task that mentions a handover is open, because the tag is the record
- * of whether the work is done.
+ * A ticked task whose line records a handover. Only a ticked one: the tag is
+ * the record of whether the work is done.
  */
 const HANDED_ON = /übergeben an\s+([^,;()]+?)\s*(?:[,;(]|$)/i;
 const DATE = /\b\d{1,2}\.\d{1,2}\.(?:\d{4}|\d{2})?/;
@@ -238,9 +201,8 @@ const readTable = (table: string, ordinal: number): TableRead => {
   if (column(header, /^übergeben an$/i) >= 0) return readDelegations(rows, header, where);
 
   if (!TAG.test(table)) {
-    // Not every table is a task table, and an untagged table of facts is fine.
-    // One whose header says it holds tasks is not: its rows are work the page
-    // tracks, and reading none of them as tasks would report that work absent.
+    // A table whose header says it holds tasks must have its rows read as
+    // tasks, or that work would be reported absent.
     return header.length > 1 && header.some((cell) => TASK_HEADER.test(cell))
       ? {
           tasks: [],
@@ -293,16 +255,10 @@ const readTable = (table: string, ordinal: number): TableRead => {
 };
 
 /**
- * Wording on an open task's own row that contradicts its tag.
- *
- * Moved here from `policy:tasks`, which says it and was loaded in full when the
- * first watched digest reported "OFFEN — am 18.10.2026 von Ruben an Agnes
- * weitergeleitet" as delegated and listed a dozen "OFFEN — vermutlich
- * erledigt" rows as overdue. A rule applied in the output holds whether or not
- * the model remembers it, and this one fires only on the rows it is about.
- *
- * A handover needs a person: "an Agnes weitergeleitet" is one, "nur an die
- * eigene Gmail weitergeleitet" — also on a live page — is not.
+ * Wording on an open task's own row that contradicts its tag, applied here
+ * rather than left to `policy:tasks` so it holds whether or not the model
+ * remembers. A handover needs a person: "an Anna weitergeleitet" is one, "nur
+ * an die eigene Gmail weitergeleitet" is not.
  */
 const SAYS_DONE = /(?<!nicht |kein )\b(erledigt|abgeschlossen)\b/i;
 const SAYS_HANDED_ON =
@@ -338,10 +294,8 @@ const contradictions = (task: Omit<PageTask, 'unsettled' | 'stale_status'>): Pag
 };
 
 /**
- * The tasks on one page, from its HTML as Graph returns it.
- *
- * Tasks come in document order: a table's tasks where the table sits, lines
- * where they sit — so the lines the digest appends below a table come after it.
+ * The tasks on one page, in document order, so lines appended below a table
+ * come after it.
  */
 export const pageTasks = (html: string): PageTasks => {
   const body = html.replace(/<head[\s\S]*?<\/head>/i, '');
@@ -430,13 +384,9 @@ export type MapTasksResult = {
 };
 
 /**
- * Read each CL Aufgaben page and extract its tasks: one request per page.
- *
- * The caller has already chosen the pages — one per section, by the title rule
- * — so nothing here decides which pages are task pages. The deadline and the
- * pacer behave exactly as in `mapNotes`: a started read is raced against the
- * clock, and a page it cut off is named as not reached rather than dropped,
- * because a project missing from a digest reads as a project with nothing open.
+ * Read each chosen CL Aufgaben page and extract its tasks, one request per
+ * page. The deadline and pacer behave as in `mapNotes`: a page cut off is named
+ * as not reached, never dropped.
  */
 export const mapTasks = async (
   token: string,

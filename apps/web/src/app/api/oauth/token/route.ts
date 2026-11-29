@@ -10,12 +10,9 @@ import {
 import { supabaseAdmin } from '@/lib/supabase/admin';
 
 /**
- * Exchange a code for a token, or a refresh token for a fresh one.
- *
- * The code is redeemed by a SQL function that sets redeemed_at in the same
- * statement that reads it, so two simultaneous redemptions cannot both succeed.
- * That is not theoretical tidiness: a code that can be spent twice is an
- * account takeover if one of the two callers is not who they claim to be.
+ * Exchange a code for a token, or a refresh token for a fresh one. A code is
+ * redeemed by a SQL function that marks it in the same statement that reads it,
+ * so it cannot be spent twice.
  */
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -54,9 +51,8 @@ const issue = async (userId: string, clientId: string) => {
 };
 
 /**
- * A registered secret must be presented; a client that registered without one
- * is public and authenticates with PKCE alone. Checked by hash, so the stored
- * value is never anything that could be replayed.
+ * A registered secret must be presented; a public client authenticates with
+ * PKCE alone. Compared by hash.
  */
 const clientOk = async (clientId: string, presented: string | null) => {
   const { data } = await supabaseAdmin()
@@ -117,9 +113,8 @@ export const POST = async (request: Request): Promise<Response> => {
     }
 
     // Issued through a function that also records which grant this code made,
-    // so the code presented again revokes it (20261129130000). The plain
-    // insert below is the same PGRST202 fallback as the refresh path, for the
-    // window before that migration is applied.
+    // so a replay of the code revokes it. The plain insert below is the
+    // PGRST202 fallback, until #300 removes it.
     const accessToken = newSecret('at');
     const refreshToken = newSecret('rt');
     const linked = await db.rpc('issue_from_code', {
@@ -152,12 +147,9 @@ export const POST = async (request: Request): Promise<Response> => {
     const presented = params.get('refresh_token') ?? '';
     if (!presented) return oauthError('invalid_request', 'refresh_token is required.');
 
-    // One function, so the old row is gone only if the new one was written:
-    // the two-step path below lost the grant whenever the insert failed. It
-    // also recognises a refresh token presented after it was already
-    // exchanged, and revokes that grant's whole line (see
-    // 20261129130000_oauth_grant_lifecycle.sql for why a retry within two
-    // minutes is spared).
+    // One function, so the old row is gone only if the new one was written; a
+    // token presented after it was exchanged revokes its grant (see
+    // 20261129130000 for the two-minute window).
     const accessToken = newSecret('at');
     const refreshToken = newSecret('rt');
     const rotated = await db.rpc('rotate_oauth_refresh', {
@@ -191,12 +183,8 @@ export const POST = async (request: Request): Promise<Response> => {
       });
     }
 
-    // PGRST202: the function does not exist yet, because this code reached
-    // production before its migration did. The old path keeps every connected
-    // client refreshing in that window rather than locking them out. Remove
-    // once 20261129130000 is applied everywhere.
-    //
-    // Deleted as it is spent, so one refresh token buys exactly one rotation.
+    // PGRST202: the function does not exist yet. The old path keeps clients
+    // refreshing until #300 removes it.
     const { data, error } = await db
       .from('oauth_tokens')
       .delete()

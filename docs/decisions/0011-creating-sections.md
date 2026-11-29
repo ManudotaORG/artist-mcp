@@ -12,7 +12,7 @@ the live notebook list with its `notebook_key`.
 
 ## Why
 
-- **Ruben asked for it.** A project in this notebook is a section, so starting a
+- **The musician asked for it.** A project in this notebook is a section, so starting a
   new project means creating one.
 - **Testing:** it lets a test account go past 100 sections, which is how the
   section-listing paging bug fixed in #234 can be checked on real data.

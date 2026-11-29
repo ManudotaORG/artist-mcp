@@ -8,11 +8,9 @@ import { fileURLToPath } from 'node:url';
  * What the database enforces, asked of a real Postgres rather than read from the
  * migrations' text.
  *
- * `hosted-custody.test.mjs` asserts that revokes are written down. It cannot see
- * the privileges they leave in effect: a policy from an earlier migration, or a
- * default privilege Supabase grants that no migration mentions. That is how a
- * signed-in user could mint their own `mcp_keys` row for months with that suite
- * green. Here every migration is applied to a fresh database, on a stub of the
+ * Reading migrations cannot show the privileges they leave in effect: a policy
+ * from an earlier migration, or a default privilege Supabase grants that no
+ * migration mentions. Here every migration is applied to a fresh database, on a stub of the
  * Supabase roles and default privileges (`fixtures/supabase-stub.sql`), and the
  * tables and functions are asked what `anon` and `authenticated` can actually do.
  *
@@ -110,8 +108,8 @@ before(() => {
   for (const file of [stub, ...migrations]) {
     const res = psql(url, ['-f', file]);
     assert.ok(res.ok, `${file}: ${res.err}`);
-    // Grants that exist before the lifecycle migration, the way Ruben's and
-    // everyone else's do in production: 80 days old, never given a lifetime.
+    // Grants that exist before the lifecycle migration, as they do in
+    // production: 80 days old, never given a lifetime.
     if (file.endsWith('20260824150000_oauth_server.sql')) seedLegacyGrants();
   }
 
@@ -351,7 +349,7 @@ test('an authorization code presented again revokes the grant issued from it', {
  * that depends on the caller's own rights can report success and keep every
  * token. This asserts the rows are actually gone, and that nobody else's are.
  */
-test('disconnect really deletes: the provider at once, the key and the app grants with the last connection', { skip }, () => {
+test('disconnect really deletes: the provider, its task view and write-log rows at once; the key and app grants with the last connection', { skip }, () => {
   const rows = () =>
     admin(`
       select coalesce(string_agg(user_id || ':' || provider, ' ' order by user_id, provider), '')
@@ -366,15 +364,35 @@ test('disconnect really deletes: the provider at once, the key and the app grant
     values ('at-a-live', 'rt-a-live', 'client-chatgpt', '${A}', 'mcp', now() + interval '1 hour');
   `);
 
+  // What else each provider's disconnect takes: the task view and the OneNote
+  // rows of the write log with Microsoft, the calendar rows with Google.
+  admin(`
+    insert into public.task_view_users (user_id) values ('${A}'), ('${B}');
+    insert into public.write_audit (user_id, operation, summary, target) values
+      ('${A}', 'append_row', 'row', 'page-a'), ('${A}', 'create_calendar_event', 'event', 'cal-a'),
+      ('${B}', 'append_row', 'row', 'page-b'), ('${B}', 'create_calendar_event', 'event', 'cal-b');
+  `);
+  const traces = () =>
+    admin(`
+      select coalesce(string_agg(user_id::text, ' ' order by user_id), '') from public.task_view_users;
+      select coalesce(string_agg(user_id || ':' || operation, ' ' order by user_id, operation), '')
+        from public.write_audit;
+    `).split('\n');
+
   const first = as('authenticated', A, `select public.disconnect_provider('microsoft')`, { commit: true });
   assert.ok(first.ok, first.err);
   assert.deepEqual(rows(), [`${A}:google ${B}:microsoft`, `${A} ${B}`]);
+  assert.deepEqual(traces(), [
+    B,
+    `${A}:create_calendar_event ${B}:append_row ${B}:create_calendar_event`,
+  ]);
   // One disconnect leaves the connector working, as it leaves the key.
   assert.equal(grants(), `${A} ${B}`);
 
   const last = as('authenticated', A, `select public.disconnect_provider('google')`, { commit: true });
   assert.ok(last.ok, last.err);
   assert.deepEqual(rows(), [`${B}:microsoft`, B]);
+  assert.deepEqual(traces(), [B, `${B}:append_row ${B}:create_calendar_event`]);
   // The last takes the connector's access with it, and only this person's.
   assert.equal(grants(), B);
   assert.equal(admin(`select count(*) from public.oauth_refresh_rotated where user_id = '${A}'`), '0');

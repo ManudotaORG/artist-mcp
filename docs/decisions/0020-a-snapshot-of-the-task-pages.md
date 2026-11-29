@@ -9,10 +9,10 @@ on a task, is not decided here and waits for 0015's undo.
 
 ## Why
 
-Ruben wants his open tasks across projects in one place, in the views he thinks
+The musician wants their open tasks across projects in one place, in the views they think
 in: Heute, Neu, Projekte, Menschen, Tätigkeiten, Warten / delegiert, Fristen.
-OneNote shows him one project's CL Aufgaben page at a time. Chat can show the
-cross-project views but is not something he opens on his phone and looks at.
+OneNote shows them one project's CL Aufgaben page at a time. Chat can show the
+cross-project views but is not something they open on their phone and look at.
 
 Reading the pages live on every load is out. OneNote allows 400 requests an hour
 per user, shared by hosted and the local install. The digest's three tasks reads
@@ -124,7 +124,7 @@ the request. That is the thing users have to be told about.
   accepts only page ids its own listing left pending, with the listing's titles
   and links, so nothing a browser sends can put another page into the snapshot.
 - **Which notebooks are in the view is set once.** The hosted account has 429
-  sections, so "all notebooks" is not affordable. On the first visit Ruben
+  sections, so "all notebooks" is not affordable. On the first visit the musician
   presses "Notizbücher laden", which lists the notebooks (on the hosted
   account, about five requests, because the listing counts sections), and
   ticks the ones in the view, presumably the three seasons. The ticked ids go in `task_view_notebooks`. Changing the
@@ -147,7 +147,7 @@ the request. That is the thing users have to be told about.
   is listed. A section that is gone disappears from the sections listing, and its
   rows are deleted.
 - **A full refresh** ignores `since` and re-reads every page. It runs when no
-  full refresh has happened in 24 hours, and when Ruben asks for one
+  full refresh has happened in 24 hours, and when the musician asks for one
   ("Alles neu lesen"). This is the backstop for anything a section date might
   miss.
 
@@ -177,12 +177,12 @@ worth a short record of its own once the view has been used.
 
 A task has no id, so its key is `page id + text`, with whitespace and case
 normalised. **Neu is every open, unsettled or delegated task whose key was not
-there when Ruben last pressed "Gesehen"**, compared against the hashed keys
+there when the musician last pressed "Gesehen"**, compared against the hashed keys
 stored in `task_view_seen`. Pressing it stores the current keys and the time.
 
 - **An explicit button, not opening the page.** If merely opening the page
   counted as seeing, a reload, or a glance at the wrong view, would empty Neu
-  before he had read it.
+  before they had read it.
 - **Honest limits, said on the view.** A reworded task shows as new. A task
   moved to another project's page shows as new. A task ticked and then unticked
   does not. Before the first "Gesehen" there is nothing to compare against, and
@@ -201,7 +201,7 @@ matter. The instruction for phase 1 is not to do that.
 | --- | --- | --- |
 | **Projekte** | `page.section`, one group per CL Aufgaben page; sections with none or several listed beneath; read errors as "nicht gelesen", never as an empty project | **Yes** |
 | **Warten / delegiert** | `delegated`: who has it, since when, and whether anything came back ("keine Rückmeldung vermerkt"); counted as done | **Yes** |
-| **Zu klären** (not one of his seven, but needed) | `unsettled`, shown with the row's own words, in no other view; `stale_status` shown on the task | **Yes**: an unsettled task is neither open nor done, so it needs a place of its own |
+| **Zu klären** (not one of their seven, but needed) | `unsettled`, shown with the row's own words, in no other view; `stale_status` shown on the task | **Yes**: an unsettled task is neither open nor done, so it needs a place of its own |
 | **Neu** | above | **Yes** |
 | **Fristen** | the `Frist` cell | **Needs `cells`** |
 | **Heute** | Fristen on or before today | **Needs `cells`**, and a rule (below) |
@@ -223,7 +223,7 @@ shared parser so the digest gets it too. With it:
   Übersicht`, and the view does not make that call.
 - **Heute** is defined narrowly and says so: open tasks whose `Frist` cell holds
   exactly one full date, today or earlier, headed "Frist heute oder vorbei,
-  laut Seite". It is not the digest's Heute, which the model judges. If Ruben
+  laut Seite". It is not the digest's Heute, which the model judges. If the musician
   wants that, it means storing the digest's judgement, which is a later
   decision.
 - **Menschen** groups by the `Verantwortlich` cell as written, and separately by
@@ -276,7 +276,7 @@ OneNote app. The web URL is the fallback.
 - **Server-rendered.** The only client code is the refresh progress and the
   "Gesehen" button, so a phone on a poor connection gets the snapshot in one
   response.
-- **German throughout**, because this is Ruben's view. The dashboard stays as it
+- **German throughout**, because this is the musician's view. The dashboard stays as it
   is.
 
 ## What this does not do
@@ -344,11 +344,11 @@ yet on the OAuth consent screen).
   with no date. Menschen groups the `Verantwortlich` cell as written, then
   handovers by who has them. **Amended 2026-11-25:** spellings of one name are
   merged, ignoring accents, case and spacing, because the owner reported
-  "Ruben" and "Rubén" showing as two people. The group shows one name, the
-  spelling without accents where the pages use one; nothing else is merged, so "Ruben,
+  "Rene" and "René" showing as two people. The group shows one name, the
+  spelling without accents where the pages use one; nothing else is merged, so "Rene,
   Büro" stays its own group. On the
   live read: Heute 13 (11 past, 2 urgent), Fristen 21 plus 30 in words,
-  Menschen 114 for "Ruben" (110 plus 4 "Rubén") and 20 tasks with no such column. Seen at 375 px.
+  Menschen 114 for one person (110 spelled without the accent, 4 with) and 20 tasks with no such column. Seen at 375 px.
 - **Migration** `20261124120000_task_view.sql`: the three tables, the
   functions, and `disconnect_provider` deleting the snapshot on a Microsoft
   disconnect. **Applied to production on 2026-11-23** with `supabase db push`,

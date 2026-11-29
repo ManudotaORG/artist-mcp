@@ -25,7 +25,7 @@ const msg = (id, when, from, body, extra = {}) => ({
     mimeType: extra.html ? 'text/html' : 'text/plain',
     headers: [
       { name: 'From', value: from },
-      { name: 'To', value: 'ruben@example.test' },
+      { name: 'To', value: 'musician@example.test' },
       { name: 'Date', value: new Date(when).toUTCString() },
       { name: 'Subject', value: extra.subject ?? 'Honorar Mittersill' },
     ],
@@ -51,7 +51,7 @@ test.afterEach(() => {
 
 test('a Gmail reply is cut at its English attribution, with the > lines', () => {
   const { text, removedLines } = stripQuoted(
-    'Agreed, 4.500 € then.\n\nOn Mon, 3 Nov 2026 at 10:15, Agnes <agnes@example.test> wrote:\n> We offer 4.000 €.\n> Best',
+    'Agreed, 4.500 € then.\n\nOn Mon, 3 Nov 2026 at 10:15, Anna <agnes@example.test> wrote:\n> We offer 4.000 €.\n> Best',
   );
   assert.equal(text, 'Agreed, 4.500 € then.');
   // The attribution and both quoted lines; the blank line above them is trimmed.
@@ -60,26 +60,26 @@ test('a Gmail reply is cut at its English attribution, with the > lines', () => 
 
 test('a German attribution is a cut too', () => {
   const { text } = stripQuoted(
-    'Passt, 18 Uhr.\n\nAm Mo., 3. Nov. 2026 um 10:15 Uhr schrieb Agnes <agnes@example.test>:\n> 17 Uhr?',
+    'Passt, 18 Uhr.\n\nAm Mo., 3. Nov. 2026 um 10:15 Uhr schrieb Anna <agnes@example.test>:\n> 17 Uhr?',
   );
   assert.equal(text, 'Passt, 18 Uhr.');
 });
 
 test('a wrapped attribution over two lines is still found', () => {
   const { text } = stripQuoted(
-    'Yes.\n\nOn Mon, 3 Nov 2026 at 10:15, Agnes Example-Verylongname\n<agnes@example.test> wrote:\n> Question?',
+    'Yes.\n\nOn Mon, 3 Nov 2026 at 10:15, Anna Example-Verylongname\n<agnes@example.test> wrote:\n> Question?',
   );
   assert.equal(text, 'Yes.');
 });
 
 test('a sentence about writing, with no date, is not mistaken for an attribution', () => {
-  const body = 'Am Montag schrieb mir Agnes Folgendes:\nDas Honorar steigt auf 5.000 €.';
+  const body = 'Am Montag schrieb mir Anna Folgendes:\nDas Honorar steigt auf 5.000 €.';
   assert.equal(stripQuoted(body).text, body);
 });
 
 test('an Outlook header block is a cut, rule of underscores included', () => {
   const { text } = stripQuoted(
-    'Bitte 5.000 €.\n\n________________________________\nVon: Agnes <agnes@example.test>\nGesendet: Montag, 3. November 2026 10:15\nAn: Rubén\nBetreff: Honorar\n\nAlt.',
+    'Bitte 5.000 €.\n\n________________________________\nVon: Anna <agnes@example.test>\nGesendet: Montag, 3. November 2026 10:15\nAn: René\nBetreff: Honorar\n\nAlt.',
   );
   assert.equal(text, 'Bitte 5.000 €.');
 });
@@ -93,38 +93,38 @@ test('a forward is kept, since what it carries is usually new to the thread', ()
 
 test('German Gmail puts the name first, wrapped over two lines — seen live', () => {
   const { text } = stripQuoted(
-    'Super, danke!\n\nManuel Telleria <manuel@example.test> schrieb am Di., 27. Okt.\n2026, 22:19:\n\n> Bestätigung anbei.',
+    'Super, danke!\n\nAlex Muster <alex@example.test> schrieb am Di., 27. Okt.\n2026, 22:19:\n\n> Bestätigung anbei.',
   );
   assert.equal(text, 'Super, danke!');
 });
 
 test('the sentence right above a name-first attribution is kept', () => {
   const { text } = stripQuoted(
-    'Super, danke!\nManuel Telleria <manuel@example.test> schrieb am Di., 27. Okt. 2026, 22:19:\n> alt',
+    'Super, danke!\nAlex Muster <alex@example.test> schrieb am Di., 27. Okt. 2026, 22:19:\n> alt',
   );
   assert.equal(text, 'Super, danke!');
 });
 
 test('an attribution wrapped after "<" is found — seen live', () => {
   const { text } = stripQuoted(
-    'Thanks.\n\nOn Tue, 27 Oct 2026, 19:32 Fitzrovia Hotel Reservations, <\nfitzrovia@example.test> wrote:\n\nDear Manuel,',
+    'Thanks.\n\nOn Tue, 27 Oct 2026, 19:32 Example Hotel Reservations, <\nhotel@example.test> wrote:\n\nDear Alex,',
   );
   assert.equal(text, 'Thanks.');
 });
 
 test('a forward keeps its header and body but not the history it quotes — seen live', () => {
   const body = [
-    'Agnes, see below.',
+    'Anna, see below.',
     '',
     '---------- Forwarded message ---------',
     'From: Hotel <hotel@example.test>',
     'Date: Tue, 27 Oct 2026, 21:51',
     'Subject: Confirmation',
-    'To: Manuel <manuel@example.test>',
+    'To: Alex <alex@example.test>',
     '',
     'Group ID 050127AK, 7 rooms held.',
     '',
-    'On Tue, 27 Oct 2026, 20:47 Manuel <manuel@example.test> wrote:',
+    'On Tue, 27 Oct 2026, 20:47 Alex <alex@example.test> wrote:',
     '',
     'We would like to go ahead.',
   ].join('\n');
@@ -135,15 +135,15 @@ test('a forward keeps its header and body but not the history it quotes — seen
 });
 
 test('a signature after the delimiter is cut', () => {
-  assert.equal(stripQuoted('Done.\n-- \nAgnes\n+49 123').text, 'Done.');
+  assert.equal(stripQuoted('Done.\n-- \nAnna\n+49 123').text, 'Done.');
 });
 
 test('the thread is read oldest first, and only replies are stripped', async () => {
   const seen = stubThread([
     // Out of order on purpose: Gmail's order is not relied on.
-    msg('m3', 3000, 'Agnes', 'Then 4.800 €, final.\n\nOn Tue, 4 Nov 2026 at 09:00, Rubén wrote:\n> 5.000?'),
-    msg('m1', 1000, 'Agnes', 'Our offer: 4.000 €.\n\nOn Sun, 2 Nov 2026 at 08:00, Agency wrote:\n> outside history'),
-    msg('m2', 2000, 'Rubén', '5.000?\n\nOn Mon, 3 Nov 2026 at 10:15, Agnes wrote:\n> Our offer: 4.000 €.'),
+    msg('m3', 3000, 'Anna', 'Then 4.800 €, final.\n\nOn Tue, 4 Nov 2026 at 09:00, René wrote:\n> 5.000?'),
+    msg('m1', 1000, 'Anna', 'Our offer: 4.000 €.\n\nOn Sun, 2 Nov 2026 at 08:00, Agency wrote:\n> outside history'),
+    msg('m2', 2000, 'René', '5.000?\n\nOn Mon, 3 Nov 2026 at 10:15, Anna wrote:\n> Our offer: 4.000 €.'),
   ]);
 
   const thread = await readThread('tok', 't1');
@@ -163,8 +163,8 @@ test('the thread is read oldest first, and only replies are stripped', async () 
 
 test('a draft is marked, because an unsent reply settles nothing', async () => {
   stubThread([
-    msg('m1', 1000, 'Agnes', 'Offer: 4.000 €.'),
-    msg('m2', 2000, 'Rubén', 'Accepted.', { labelIds: ['DRAFT'] }),
+    msg('m1', 1000, 'Anna', 'Offer: 4.000 €.'),
+    msg('m2', 2000, 'René', 'Accepted.', { labelIds: ['DRAFT'] }),
   ]);
   const thread = await readThread('tok', 't1');
   assert.equal(thread.messages[1].draft, true);
@@ -173,12 +173,12 @@ test('a draft is marked, because an unsent reply settles nothing', async () => {
 
 test('an HTML-only reply is cut at the Gmail quote container', async () => {
   stubThread([
-    msg('m1', 1000, 'Agnes', 'Offer'),
+    msg('m1', 1000, 'Anna', 'Offer'),
     msg(
       'm2',
       2000,
-      'Rubén',
-      '<div>Accepted at 4.500 €.</div><div class="gmail_quote"><div>On Mon, 3 Nov 2026, Agnes wrote:</div><blockquote>Offer</blockquote></div>',
+      'René',
+      '<div>Accepted at 4.500 €.</div><div class="gmail_quote"><div>On Mon, 3 Nov 2026, Anna wrote:</div><blockquote>Offer</blockquote></div>',
       { html: true },
     ),
   ]);
@@ -188,11 +188,11 @@ test('an HTML-only reply is cut at the Gmail quote container', async () => {
 
 test('an HTML forward inside a quote container is kept', async () => {
   stubThread([
-    msg('m1', 1000, 'Agnes', 'Offer'),
+    msg('m1', 1000, 'Anna', 'Offer'),
     msg(
       'm2',
       2000,
-      'Rubén',
+      'René',
       '<div>FYI</div><div class="gmail_quote"><div>---------- Forwarded message ---------</div><div>Contract: 14 March</div></div>',
       { html: true },
     ),
@@ -203,7 +203,7 @@ test('an HTML forward inside a quote container is kept', async () => {
 
 test('a long thread comes back in parts and says where to continue', async () => {
   const long = 'x'.repeat(Math.ceil(THREAD_BUDGET_CHARS / 3));
-  stubThread([1, 2, 3, 4, 5].map((n) => msg(`m${n}`, n * 1000, 'Agnes', `${n} ${long}`)));
+  stubThread([1, 2, 3, 4, 5].map((n) => msg(`m${n}`, n * 1000, 'Anna', `${n} ${long}`)));
 
   const firstRead = await readThread('tok', 't1');
   assert.ok(firstRead.messages.length < 5);
@@ -222,7 +222,7 @@ test('a long thread comes back in parts and says where to continue', async () =>
 });
 
 test('one message longer than the budget is still returned, so paging advances', async () => {
-  stubThread([msg('m1', 1000, 'Agnes', 'y'.repeat(THREAD_BUDGET_CHARS * 2))]);
+  stubThread([msg('m1', 1000, 'Anna', 'y'.repeat(THREAD_BUDGET_CHARS * 2))]);
   const thread = await readThread('tok', 't1');
   assert.equal(thread.messages.length, 1);
 });
@@ -246,8 +246,8 @@ const toolText = async (results, tool, args) => {
 const threadMsg = (position, extra = {}) => ({
   position,
   id: `m${position}`,
-  from: 'Agnes',
-  to: 'Rubén',
+  from: 'Anna',
+  to: 'René',
   cc: null,
   date: `${position} Nov 2026`,
   draft: false,
@@ -301,8 +301,8 @@ const email = (id, thread_id) => ({
   id,
   thread_id,
   subject: 'Honorar',
-  from: 'Agnes',
-  to: 'Rubén',
+  from: 'Anna',
+  to: 'René',
   cc: null,
   date: '3 Nov 2026',
   snippet: null,

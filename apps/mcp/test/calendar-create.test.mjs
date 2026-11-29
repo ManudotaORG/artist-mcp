@@ -8,20 +8,8 @@ import { createEvent, deleteEvent, idempotencyId, refuseUnsettled } from '../dis
 import { recordWrite, auditPath } from '../dist/audit.js';
 
 /**
- * The write path. Every test here is about something that persists and that
- * other people can see, which is what separates these from the read tests: a
- * wrong read is a wrong answer, a wrong write is on someone's calendar.
- */
-
-/**
- * Every test in this file is redirected away from the real audit log before any
- * of them run.
- *
- * Two tests set this per-case already; the ones that simply create an event did
- * not, and so appended stub events to ~/.artist-mcp/writes.log on the machine
- * running the suite. That file exists to trace real writes back to a page, and
- * entries for events that were never created are worse than no file at all.
- * Set at module scope because node --test gives each file its own process.
+ * Redirected away from the real audit log before any test runs; node --test
+ * gives each file its own process.
  */
 process.env.ARTIST_MCP_AUDIT = join(
   await mkdtemp(join(tmpdir(), 'artist-audit-suite-')),
@@ -60,11 +48,6 @@ const emptyDay = async () => new Response(JSON.stringify({ items: [] }), { statu
 
 // ------------------------------------------------------------- the refusals
 
-/**
- * The rule the decision record calls the one that matters most. Two pages
- * disagreeing about a date is what policy:divergence refuses to decide; a
- * write would decide it silently and durably.
- */
 test('an unsettled value is refused, in every spelling the pack uses', () => {
   for (const bad of ['UNKNOWN', 'unknown', 'TBC', 'tbd', 'Venue ??', 'St Mary (TBC)']) {
     assert.throws(
@@ -98,10 +81,8 @@ test('a mismatched start and end kind is refused', async () => {
 });
 
 /**
- * Google reads an all-day `end.date` as exclusive: a gig on the 11th ends on
- * the 12th. Equal dates are an empty range and Google refuses them, and a model
- * that does not know the convention writes it without hesitating — the one that
- * did know got it right, which is not the same as the code being safe.
+ * Google reads an all-day `end.date` as exclusive, so equal dates are an empty
+ * range.
  */
 test('an all-day event ending on its own start date is refused, with the fix', async () => {
   await assert.rejects(
@@ -134,9 +115,7 @@ test('an event that ends before it starts is refused', async () => {
 // ---------------------------------------------------------- one call (0009)
 
 /**
- * No preview and no token since 0009. A create is one call, and a token left
- * over from an older client is ignored rather than refused — refusing it would
- * break the conversation that carried it for no protection at all.
+ * One call since 0009; a token from an older client is ignored, not refused.
  */
 test('a create writes the event in one call, once', async () => {
   let posted;
@@ -191,8 +170,8 @@ test('an all-day event is sent as a date, not a midnight date-time', async () =>
 // ---------------------------------------------------------- double booking
 
 /**
- * Derived from the payload alone, which is why dropping the token in 0009 did
- * not drop double-booking protection with it.
+ * Derived from the payload alone, so double-booking protection does not depend
+ * on a token.
  */
 test('the event id is stable for a payload', async () => {
   const id = await idempotencyId(draft);
@@ -215,10 +194,7 @@ test('a duplicate still on the calendar is reported as already there', async () 
 });
 
 /**
- * Confirmed against a real calendar: delete an event, create the same one
- * again, and Google refuses because the trashed event still holds the id.
- * Reporting that as "already in the calendar" sends someone looking for an
- * event they cannot see — it is in the bin, which is a thing they can act on.
+ * A trashed event still holds its id, so the answer must say it is in the bin.
  */
 test('a duplicate sitting in the bin says so, and says how to get it back', async () => {
   const err = await withFetch(
@@ -248,10 +224,6 @@ test('a lookup that fails falls back to the answer that is true either way', asy
   assert.match(err.message, /already in the calendar|nothing was duplicated/);
 });
 
-/**
- * A create is never retried. A repeated read is free; a repeated create can
- * double-book, and a 5xx does not say whether the event was made.
- */
 test('a failed create is attempted exactly once', async () => {
   let posts = 0;
   await withFetch(
@@ -269,10 +241,7 @@ test('a failed create is attempted exactly once', async () => {
 
 // ------------------------------------------- what the preview used to show
 
-/**
- * The listing the preview carried, and 0001's only honest form of "is this
- * missing". Taken before the write, so the new event is not in it.
- */
+/** Taken before the write, so the new event is not in it. */
 test('the result shows what the event was written among', async () => {
   const result = await withFetch(
     async (url, init) =>
@@ -316,11 +285,6 @@ test('a write leaves a line naming what, where and from which page', async () =>
   }
 });
 
-/**
- * The event exists by the time this runs. Throwing would report a successful
- * write as a failure, which is the one outcome guaranteed to make someone
- * create it a second time.
- */
 test('an unwritable audit does not turn a successful write into a failure', async () => {
   // A file standing where a directory would have to be. ENOTDIR on every
   // platform, unlike a path such as /proc/... which exists on Linux and not on
@@ -340,12 +304,9 @@ test('an unwritable audit does not turn a successful write into a failure', asyn
   }
 });
 
-
 /**
- * The audit used to live in the MCP tool handler, one layer above the write.
- * That made it a record of calls to that layer rather than of writes: the first
- * real run against a real calendar created an event and left no trace at all,
- * because it reached createEvent directly. It belongs where the event is made.
+ * The audit is written where the event is made, so a caller reaching
+ * createEvent directly still leaves a trace.
  */
 test('creating an event writes the audit line, not the tool that called it', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'artist-audit-'));
@@ -390,7 +351,6 @@ test('a refused create leaves no audit line', async () => {
   }
 });
 
-
 // ------------------------------------------------------------------ deleting
 
 const ARTIST_EVENT = {
@@ -405,10 +365,6 @@ const serving = (event) => async (url, init) => {
   return new Response(JSON.stringify(event), { status: 200 });
 };
 
-/**
- * Since 0013 an event this tool did not create can be deleted, but never in one
- * call: the first call shows it and returns a token, and deletes nothing.
- */
 test('an event this tool did not create is shown first, not deleted', async () => {
   let deletes = 0;
   const result = await withFetch(
@@ -473,10 +429,6 @@ test('a delete removes it in one call, and records what it said', async () => {
   }
 });
 
-/**
- * Already gone is the same outcome as just removed, from the musician's side.
- * Reporting it as a failure invites a second attempt at something already done.
- */
 test('an event already gone is not reported as a failure', async () => {
   await withFetch(
     async (url, init) =>
@@ -503,13 +455,7 @@ test('a refused delete leaves no audit line', async () => {
   }
 });
 
-
-/**
- * What a deletion reports has to be readable by a person, or checking it
- * means nothing. Found against a real calendar: Google answers with the instant
- * in UTC while the event carries its own zone, and printing both together read
- * as a local time two hours earlier than the gig.
- */
+/** Google answers in UTC while the event carries its own zone. */
 test('a deletion result shows the time in the event zone, not the UTC instant', async () => {
   const { deleted: preview } = await withFetch(serving(ARTIST_EVENT), () =>
     deleteEvent('t', { event_id: ARTIST_EVENT.id }),
@@ -531,12 +477,6 @@ test('an event with no zone is labelled UTC rather than silently localised', asy
   assert.match(preview, /UTC/);
 });
 
-
-/**
- * The sink is injectable so hosted can write a row instead of a file. Asserted
- * here because the package is where the write happens, and a default that
- * quietly ignored the argument would leave hosted with no audit at all.
- */
 test('a caller-supplied recorder is used instead of the file', async () => {
   const recorded = [];
   await withFetch(
