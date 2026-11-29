@@ -3,13 +3,9 @@ import 'server-only';
 import { supabaseAdmin } from '@/lib/supabase/admin';
 
 /**
- * The connector clients a person has let in, and taking one back out.
- *
- * Read and revoked with the service role, keyed by the session's own user id,
- * the way write grants are: `oauth_tokens` is closed to the browser's roles,
- * and opening a policy on it would make the token table reachable with the key
- * the browser holds. The user id comes from the session, so this can only ever
- * describe or change the caller's own grants.
+ * The connector clients a person has let in, read and revoked with the service
+ * role and the session's own user id: `oauth_tokens` is closed to the browser's
+ * roles.
  */
 
 export type ConnectedApp = {

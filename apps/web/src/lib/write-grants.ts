@@ -1,30 +1,15 @@
 /**
- * Which writes a hosted user has opted into.
- *
- * Read per request and handed to `createServer`, never held in module state:
- * one process serves many users here, and a grant stashed between requests
- * would let one user's capability reach another's session. See
- * docs/decisions/0002-hosted-writes.md.
+ * Which writes a hosted user has opted into, read per request and handed to
+ * `createServer`, never held in module state. See 0002.
  */
 
 import { supabaseAdmin } from '@/lib/supabase/admin';
 import { isWriteCapability, type WriteCapability } from '@manudota/artist-mcp/grants';
 
 /**
- * The capabilities this user opted into, or none.
- *
- * The database stores whatever it is told: there is deliberately no check
- * constraint on the capability name, because the list of capabilities lives in
- * the package and duplicating it in SQL would mean two lists to keep in step
- * and a migration for every new one. What makes an unknown row harmless is
- * here — a name this build does not recognise is dropped, so it can never
- * become a registered tool.
- *
- * A failure to read is **not** treated as a grant. Any error here — an
- * unreachable database, a missing function, a renamed capability — must land on
- * the read-only side, because the alternative is a fault deciding that someone
- * may write to a calendar. Rows naming a capability this build no longer has
- * are dropped for the same reason.
+ * The capabilities this user opted into, or none. A name this build does not
+ * recognise is dropped, and a failure to read is no grant: a fault must land on
+ * the read-only side.
  */
 export const writeGrantsFor = async (userId: string): Promise<WriteCapability[]> => {
   try {

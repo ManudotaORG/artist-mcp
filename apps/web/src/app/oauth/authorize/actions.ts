@@ -9,10 +9,7 @@ import { supabaseAdmin } from '@/lib/supabase/admin';
 
 /**
  * Send the magic link, returning to this authorization request afterwards.
- *
- * The sign-in that already existed is the consent step. It was built for the
- * hosted design, kept dormant when custody moved to the user's machine, and is
- * the reason this endpoint needs no new notion of identity.
+ * Signing in is the consent step.
  */
 export const sendLink = async (_prev: unknown, formData: FormData) => {
   const email = String(formData.get('email') ?? '').trim();
@@ -23,9 +20,8 @@ export const sendLink = async (_prev: unknown, formData: FormData) => {
   const { error } = await supabase.auth.signInWithOtp({
     email,
     options: {
-      // Signup is closed, so this reaches existing named users only. Someone
-      // without an account gets an error rather than a new account, which is
-      // the boundary #55 asks for.
+      // Signup is closed: someone without an account gets an error, not an
+      // account.
       shouldCreateUser: false,
       emailRedirectTo: `${getSiteUrl()}/auth/confirm?next=${encodeURIComponent(next)}`,
     },
@@ -36,11 +32,8 @@ export const sendLink = async (_prev: unknown, formData: FormData) => {
 };
 
 /**
- * Issue an authorization code for the signed-in user.
- *
- * Every parameter is re-validated here rather than trusted from the form. The
- * page validated them to decide what to render; this is a separate request, and
- * a form is something a caller controls.
+ * Issue an authorization code for the signed-in user. Every parameter is
+ * re-validated: a posted form need not have come from the page.
  */
 export const approve = async (formData: FormData): Promise<void> => {
   const clientId = String(formData.get('client_id') ?? '');
@@ -71,9 +64,8 @@ export const approve = async (formData: FormData): Promise<void> => {
     redirect('/oauth/authorize?error=invalid_client');
   }
 
-  // The page refuses a missing challenge; a posted form need not have come
-  // from the page. An empty challenge could never verify, so this changes no
-  // outcome today — it keeps the promise above true.
+  // An empty challenge could never verify; refused anyway, so the claim above
+  // holds.
   if (!challenge) redirect('/oauth/authorize?error=invalid_request');
 
   const code = newSecret('code');

@@ -3,16 +3,10 @@ import { redirectHostAllowed } from '@/lib/oauth-redirects';
 import { supabaseAdmin } from '@/lib/supabase/admin';
 
 /**
- * RFC 7591 dynamic client registration.
- *
- * Open, and that is not an oversight. ChatGPT has no client id here and no way
- * to be given one out of band, so refusing unknown clients would refuse the
- * only client this was built for.
- *
- * What makes it safe is that registration grants nothing. A registered client
- * can ask for authorization; it cannot obtain any, because that requires a
- * human to receive a magic link, sign in, and approve. Registration is a name
- * and a redirect target, and both are worthless without that person.
+ * RFC 7591 dynamic client registration, open because the connector clients have
+ * no other way to get a client id. What keeps it safe is that a code can only
+ * go to a redirect host this server serves (oauth-redirects.ts), and only after
+ * a person signs in and approves.
  */
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -46,10 +40,8 @@ export const POST = async (request: Request): Promise<Response> => {
 
   const clientId = newSecret('client');
 
-  // A public client authenticates with PKCE alone. Only issue a secret when the
-  // client says it intends to use one — handing a secret to something that
-  // cannot keep it is worse than not issuing one, because it looks like
-  // protection that is not there.
+  // A secret only for a client that says it will use one: a public client
+  // authenticates with PKCE.
   const wantsSecret = body.token_endpoint_auth_method === 'client_secret_post';
   const clientSecret = wantsSecret ? newSecret('secret') : null;
 

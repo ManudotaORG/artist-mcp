@@ -13,7 +13,7 @@ import { RefreshControl } from './RefreshControl';
 import { TaskScreen } from './TaskScreen';
 
 /**
- * Ruben's tasks across projects, from the stored snapshot of the CL Aufgaben
+ * The musician's tasks across projects, from the stored snapshot of the CL Aufgaben
  * pages (0020). A page load reads the snapshot and never OneNote: OneNote
  * allows 400 requests an hour, shared with the digest and the local install.
  * OneNote stays the record. The one change made from here is a tick, and its

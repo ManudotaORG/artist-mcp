@@ -1,10 +1,7 @@
 /**
  * Ticking a task done from the hosted task view (0023), and undoing that tick.
- *
- * Everything this needs is handed in, bound to one signed-in user by
- * `task-view.ts`: whether they hold `onenote-edit`, their own snapshot, their
- * own write log, and a dispatcher holding their tokens. No `@/` imports, so the
- * node tests in `scripts/` drive it with stubs and assert what it asks for.
+ * Everything is handed in, bound to one user by `task-view.ts`; no `@/`
+ * imports, so the node tests drive it with stubs.
  */
 import {
   isTick,
@@ -34,10 +31,8 @@ export type TickState =
 
 export type TickDeps = {
   /**
-   * Whether this user holds `onenote-edit`. Asked by every tick and every
-   * undo, because the view calls the dispatcher directly: `dispatchWith`
-   * checks no grant, and the grant is otherwise enforced only by which tools
-   * `createServer` registers. Asked first, before anything is read.
+   * Whether this user holds `onenote-edit`, asked first by every tick and undo:
+   * `dispatchWith` checks no grant.
    */
   mayTick: () => Promise<boolean>;
   /** An open or unsettled task in this user's snapshot, by its key — or null. */

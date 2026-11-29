@@ -145,11 +145,6 @@ const AuthorizePage = async ({ searchParams }: { searchParams: Promise<Params> }
         ACCESS WILL BE SENT TO {redirectHostOf(redirectUri).toUpperCase()}
       </Typography>
 
-      {/*
-        The sentence issue #55 asks be said plainly, to the person it is about,
-        at the moment they decide. It is the same sentence the public page
-        carried while this architecture was live.
-      */}
       <div className="mt-5 border border-foreground p-4">
         <Typography variant="small">
           YOUR TOKENS ARE STORED ON OUR INFRASTRUCTURE SO THIS WORKS WHILE YOUR MACHINE IS OFF. A

@@ -19,11 +19,9 @@ import {
 } from '@/lib/task-view';
 
 /**
- * The task view's actions (0020). Each is reachable by a direct POST, so each
- * resolves the user from the signed-in session itself, and none takes a user
- * id. The refresh actions read OneNote and write only this user's own
- * snapshot. The two tick actions (0023) are the only ones that write to
- * OneNote: one task ticked, or that tick undone, behind `onenote-edit`.
+ * The task view's actions (0020), each reachable by a direct POST, so each
+ * resolves the user from the session and none takes a user id. Only the two
+ * tick actions write to OneNote, behind `onenote-edit`.
  */
 const signedIn = async (): Promise<string> => {
   const supabase = await supabaseServer();
@@ -89,11 +87,8 @@ export const markAllSeen = async () => {
 };
 
 /**
- * A tick (0023). The form sends the task's key, never its text, and the key
- * is looked up in this user's own snapshot. Nothing is revalidated: the row
- * keeps its state, struck through with "Rückgängig", until the page is left;
- * the snapshot already holds the page as read after the write, so the next
- * load shows the task done.
+ * A tick (0023): the form sends the task's key, looked up in this user's own
+ * snapshot, never its text.
  */
 export const tickOne = async (_prev: TickState, formData: FormData): Promise<TickState> => {
   const userId = await signedIn();

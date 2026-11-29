@@ -9,7 +9,7 @@ import { loadNotebooks, saveNotebooks } from './actions';
 /**
  * Which notebooks are in the view. Chosen once, by hand: the account has
  * hundreds of sections, so reading every notebook is not affordable, and
- * which ones hold the season's projects is Ruben's to say.
+ * which ones hold the season's projects is the musician's to say.
  *
  * Loading the names is one listing, made only on a press.
  */

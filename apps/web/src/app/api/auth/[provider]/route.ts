@@ -14,11 +14,8 @@ import { writeGrantsFor } from '@/lib/write-grants';
 import { scopesFor } from '@manudota/artist-mcp/oauth';
 
 /**
- * Begin consent for a hosted connection.
- *
- * Signed in first, always. The whole flow exists to attach a credential to an
- * account, and beginning it without knowing which account would produce a token
- * with nowhere to go — or worse, somewhere wrong.
+ * Begin consent for a hosted connection, signed in first, so the token has an
+ * account to attach to.
  */
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -54,23 +51,16 @@ export const GET = async (
   authorize.searchParams.set('client_id', client.clientId);
   authorize.searchParams.set('response_type', 'code');
   authorize.searchParams.set('redirect_uri', client.redirectUri);
-  // The scope this user's grant earns, not a fixed list.
-  //
-  // This is the whole security argument for hosted writes: a user who never
-  // opted in holds a read-only token, so a compromise of this service cannot
-  // write their calendar. A deployment-wide write scope would make every
-  // account's token write-capable to serve the few who asked. See
-  // docs/decisions/0002-hosted-writes.md.
-  //
-  // Read here rather than at the callback because a token carries the scopes it
-  // was granted with: this is the only moment the answer can change anything.
+  // The scope this user's grant earns: a user who never opted in holds a
+  // read-only token, so a compromise of this service cannot write their
+  // calendar (0002). Read here because a token keeps the scopes it was granted
+  // with.
   authorize.searchParams.set('scope', scopesFor(provider, await writeGrantsFor(user.id)));
   authorize.searchParams.set('state', state);
   authorize.searchParams.set('code_challenge', challenge);
   authorize.searchParams.set('code_challenge_method', 'S256');
-  // offline_access for Microsoft, access_type=offline and prompt=consent for
-  // Google. Without them the provider returns an access token and no refresh
-  // token, and a hosted connection dies within the hour.
+  // Without these the provider returns no refresh token, and the connection
+  // dies within the hour.
   for (const [key, value] of Object.entries(client.config.extraAuthParams)) {
     authorize.searchParams.set(key, value);
   }
