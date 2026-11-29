@@ -1,8 +1,6 @@
 /**
- * Gmail: supporting evidence, never a working unit.
- *
- * A message corroborates or fills a gap in a OneNote page; it is never the
- * thing being worked on. Ported from the edge function with behaviour intact.
+ * Gmail: supporting evidence. A message corroborates or fills a gap in a
+ * OneNote page; it is never the thing being worked on.
  */
 
 import { GraphError } from './client.js';
@@ -45,9 +43,8 @@ const header = (headers: GmailHeader[] | undefined, name: string): string | null
 };
 
 /**
- * Gmail encodes bodies as base64url, which atob does not accept: it uses - and
- * _ in place of + and /, and drops the padding. Translating before decoding is
- * the whole difference between readable text and a throw.
+ * Gmail bodies are base64url, which atob does not accept: - and _ for + and /,
+ * no padding.
  */
 export const decodeBody = (data: string): string => {
   const padded = data.replace(/-/g, '+').replace(/_/g, '/');
@@ -63,11 +60,8 @@ export const decodeBody = (data: string): string => {
 };
 
 /**
- * Walk the MIME tree for something readable, preferring text/plain.
- *
- * A real message is rarely one part: it is usually multipart/alternative with
- * plain and HTML siblings, often nested inside multipart/mixed alongside
- * attachments. Taking payload.body directly works only for the simplest mails.
+ * Walk the MIME tree for something readable, preferring text/plain; real mail
+ * nests multipart/alternative inside multipart/mixed.
  */
 export const extractText = (part: GmailPart | undefined): string => {
   if (!part) return '';
@@ -94,21 +88,10 @@ export const extractText = (part: GmailPart | undefined): string => {
 };
 
 /**
- * List what is attached, without fetching any of it.
- *
- * Everything here is already in the payload `read_email` fetches, so the
- * manifest costs nothing: a part is an attachment when Gmail has given it an
- * attachmentId. Inline images carry one too and are listed the same way — the
- * model can see a signature logo for what it is, and a stage plot pasted into
- * the body is exactly as interesting as one clipped to it.
- *
- * What is handed out is the part's position in the MIME tree, not Gmail's
- * attachmentId. Gmail mints a fresh attachmentId on every fetch of the same
- * message — verified against a real message, where two reads a second apart
- * returned different 404-character ids for the same file — so an id quoted back
- * later matches nothing and cannot be fetched. The position does not move,
- * because the stored message does not change. Gmail's own id is carried
- * alongside for the caller that fetched it, and never published.
+ * List what is attached, without fetching it: a part with an attachmentId,
+ * inline images included. What is handed out is the part's position in the MIME
+ * tree, because Gmail mints a fresh attachmentId on every fetch of the same
+ * message; Gmail's id is carried alongside and never published.
  */
 export const extractAttachments = (part: GmailPart | undefined): AttachmentEntry[] => {
   const found: AttachmentEntry[] = [];
@@ -135,23 +118,12 @@ export const extractAttachments = (part: GmailPart | undefined): AttachmentEntry
 };
 
 /**
- * List recent messages, newest first.
- *
- * Gmail's list endpoint returns ids and nothing else, so each message needs a
- * second metadata call to become a usable line. That is an N+1 by the API's
- * design, which is why the page is small and the calls run together.
+ * List recent messages, newest first. The list endpoint returns ids only, so
+ * each needs a metadata call.
  */
 /**
- * The longest search sent to Gmail.
- *
- * It used to be 500, applied by silently cutting the query, and that was worse
- * than any limit: the digest's search is an OR group of a project's
- * counterparts with `has:userlabels` and the date at the end, so a cut removed
- * exactly the terms that bound it and left Gmail an unbalanced brace. Every
- * message past the cut stopped matching, and the reply — "No messages match"
- * the full query — said nothing about it. Verified locally: one OR group found
- * 17 messages at 64 characters and 0 at 1,225 with its matching term past 500.
- * Now a query is sent whole or refused, and the refusal says how to split it.
+ * The longest search sent to Gmail. A longer query is refused with how to split
+ * it, never cut: a cut can drop the terms that bound an OR group.
  */
 export const MAX_QUERY_CHARS = 2_000;
 
@@ -224,36 +196,23 @@ export const readEmail = async (token: string, emailId: unknown) => {
 };
 
 /**
- * Where a reply stops being new and starts quoting what came before.
- *
- * English and German, because the musician's mail is both. The attribution
- * line is matched only when it ends in a colon, so a sentence that merely
- * mentions writing is not mistaken for one. Gmail wraps long attributions —
- * seen live as "On Tue, 27 Oct 2026, 19:32 Fitzrovia Hotel Reservations, <"
- * with the address and "wrote:" on the next line — so up to three lines
- * joined are tried as well. German Gmail puts the name first: "Manuel
- * Telleria <…> schrieb am Di., 27. Okt. 2026, 22:19:", also wrapped.
- * Outlook writes no attribution: it writes a header block, `From:` then
- * `Sent:` (`Von:` then `Gesendet:`), often under a rule of underscores.
+ * Where a reply stops being new and starts quoting. English and German. An
+ * attribution line must end in a colon, and up to three wrapped lines are tried
+ * joined. German Gmail puts the name first ("Name Surname <…> schrieb am Di.,
+ * 27. Okt. 2026, 22:19:"). Outlook writes a `From:`/`Sent:`
+ * (`Von:`/`Gesendet:`) header block instead, often under a rule of underscores.
  */
-// A digit is required: every client's attribution carries the date, and
-// without one "Am Montag schrieb mir Agnes Folgendes:" would cut the message
-// at the sentence that introduces what it is about. The name-first German
-// form also needs an address, being the likelier of the two to read as prose.
+// A digit is required, since every attribution carries a date: "Am Montag
+// schrieb mir Anna Folgendes:" is prose. The name-first German form also needs
+// an address.
 const ATTRIBUTION =
   /^(?=.*\d)(On\s.+\swrote|Am\s.+\sschrieb\s.+|(?=.*@).+\sschrieb am\s.+|Le\s.+\sa écrit)\s*:\s*$/i;
 const ORIGINAL_MARKER = /^-{2,}\s*(Original Message|Ursprüngliche Nachricht)\s*-{2,}\s*$/i;
 const OUTLOOK_FROM = /^\*?(From|Von)\s*:\*?\s+\S/i;
 const OUTLOOK_NEXT = /^\*?(Sent|Gesendet|Date|Datum)\s*:\*?\s+\S/i;
 /**
- * A forward is not quoted history. What it carries is usually new to the
- * thread — the contract the agency forwarded is the evidence — so the
- * forwarded message itself is kept, header and body.
- *
- * What that message in turn quotes is not kept. Scanning used to stop at the
- * marker, and the first live thread showed the cost: a forwarded hotel
- * confirmation brought its whole reply chain along, 10 KB repeating messages
- * already in the thread above it.
+ * A forward is kept, header and body, since what it carries is usually new;
+ * what the forwarded message in turn quotes is not.
  */
 const FORWARD_MARKER = /(Forwarded message|Weitergeleitete Nachricht|Begin forwarded message|Anfang der weitergeleiteten)/i;
 /** The header a forward opens with; it looks exactly like Outlook's reply block. */
@@ -264,12 +223,9 @@ const SIGNATURE = /^-- ?$/;
 export type StrippedBody = { text: string; removedLines: number };
 
 /**
- * Cut a message down to what its sender wrote in it.
- *
- * Conservative by design: a line is removed only when it is unmistakably
- * quoted, and a cut is made only at an unmistakable boundary. Leaving a quote
- * in costs tokens; cutting new text out hides the revision the whole tool
- * exists to show, which is the worse failure.
+ * Cut a message down to what its sender wrote. Conservative: a line goes only
+ * when it is unmistakably quoted, since cutting new text hides the revision the
+ * tool exists to show.
  */
 export const stripQuoted = (text: string): StrippedBody => {
   const lines = text.split(/\r?\n/);
@@ -322,9 +278,8 @@ export const stripQuoted = (text: string): StrippedBody => {
 };
 
 /**
- * The quote containers mail clients wrap a reply's history in. Converting HTML
- * to text loses the `>` a plain part would carry, so for an HTML-only message
- * the boundary is marked before conversion and cut after it.
+ * The quote containers mail clients wrap history in. HTML-to-text loses the
+ * `>`, so the boundary is marked before conversion and cut after.
  */
 const HTML_QUOTE_START =
   /<(div[^>]*class="[^"]*\bgmail_quote\b|div[^>]*id="(divRplyFwdMsg|appendonsend)"|blockquote)[^>]*>/i;
@@ -377,20 +332,15 @@ export type ThreadMessage = {
 };
 
 /**
- * What one read of a thread may return. About what a long `read_email` costs,
- * so a negotiation of ordinary length comes back whole and a mailing-list
- * thread of a hundred messages comes back in parts.
+ * What one read of a thread may return: a long negotiation whole, a list thread
+ * in parts.
  */
 export const THREAD_BUDGET_CHARS = 24_000;
 
 /**
  * Read a whole conversation, oldest first, each message cut to what its sender
- * added. See docs/scope.md, known gap 6: a value agreed in the first message and
- * revised three replies later reads as settled when the messages are read one
- * at a time.
- *
- * The first message is never stripped. What it quotes, if anything, is history
- * from outside this thread, and nothing else here would show it.
+ * added, so a value revised three replies later is not read as settled. The
+ * first message is never stripped.
  */
 export const readThread = async (token: string, threadId: unknown, fromMessage: unknown) => {
   if (typeof threadId !== 'string' || !GMAIL_ID.test(threadId)) {

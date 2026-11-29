@@ -1,14 +1,7 @@
 /**
- * The commands that manage this machine's provider connections.
- *
- * Deliberately separate from `init`, which still registers the Claude Desktop
- * entry and the hosted connection key. The two coexist while the operations are
- * still served by the edge function; once they move here, `init` loses the key
- * and these become the only way an install is connected.
- *
- * Microsoft is the working unit and Google is supporting evidence, so Microsoft
- * is what `connect` does when asked for nothing in particular, and Google is
- * opt-in — the same asymmetry the product has everywhere else.
+ * The commands that manage this machine's provider connections. Microsoft is
+ * the working unit, so `connect` with no provider means Microsoft; Google is
+ * opt-in.
  */
 
 import { access } from 'node:fs/promises';
@@ -38,12 +31,7 @@ const PURPOSE: Record<ProviderName, string> = {
 export const runConnect = async (input?: string): Promise<void> => {
   const provider = parseProvider(input);
 
-  // Every grant, not Google's. This read `provider === 'google' ? ... : []`,
-  // which was right while Google was the only provider a grant could widen and
-  // would have left `artist-mcp connect microsoft` asking for the read-only
-  // scope regardless — every create then failing with a 403 that named a
-  // permission the user believed they had granted. `scopesFor` filters by
-  // provider, so passing all of them asks each provider for only its own.
+  // Every grant, not Google's: `scopesFor` filters by provider.
   const grants = await installedGrants();
   const relevant = grants.filter((name) => WRITE_SCOPES[name]?.provider === provider);
 
@@ -53,15 +41,8 @@ export const runConnect = async (input?: string): Promise<void> => {
   if (relevant.length === 0) {
     console.log('Read-only. Nothing is ever written back to your account.');
   } else {
-    // Named, because the consent screen the user just approved was wider than
-    // the one every other install sees, and they should be able to tell why.
-    // What Microsoft consent covered depends on which OneNote grants are held,
-    // and the difference is exactly the thing a user would want to know. This
-    // said unconditionally that no page could be changed "including the ones it
-    // creates — the permission it holds cannot express that", which was true of
-    // `Notes.Create` alone and becomes a false reassurance the moment
-    // `onenote-edit` is granted. A sentence that is wrong only for the widest
-    // install is the worst possible place to be wrong.
+    // Named, because what Microsoft consent covered depends on which OneNote
+    // grants are held.
     const canEdit = relevant.includes('onenote-edit');
     const microsoft = canEdit
       ? 'creating OneNote pages and changing the ones it created. It cannot ' +
@@ -82,9 +63,7 @@ export const runConnect = async (input?: string): Promise<void> => {
     );
   }
 
-  // Said at the one moment the user is certainly reading, which is the whole
-  // point: #94 describes a connection that dies weekly, an error that correctly
-  // advises a reconnect, and a cause nobody could see from either.
+  // Said at the one moment the user is certainly reading.
   const lapses = expiryAtConnect(provider, expiresAt);
   if (lapses !== undefined) console.log(`\n${lapses}`);
 
@@ -93,15 +72,7 @@ export const runConnect = async (input?: string): Promise<void> => {
   }
 };
 
-/**
- * Reconnect whatever has lapsed, without the user having to work out which.
- *
- * The reconnect was always one command; knowing that it was needed, and for
- * which provider, was the part that cost people a session. This closes that
- * gap — and refuses to do anything when nothing has lapsed, so it can be run on
- * a hunch without silently sending someone through a consent screen they did
- * not need.
- */
+/** Reconnect whatever has lapsed, and do nothing when nothing has. */
 export const runReconnect = async (): Promise<void> => {
   const { providers } = await loadTokens();
   const lapsed = PROVIDER_NAMES.filter((name) => {
@@ -123,18 +94,14 @@ export const runReconnect = async (): Promise<void> => {
 };
 
 /**
- * Removing the stored token stops this machine using the connection, but it
- * does not revoke the grant at the provider — only the user's account page can
- * do that, and saying so beats implying an access has been withdrawn that has
- * not.
+ * Removing the stored token does not revoke the grant at the provider; say so.
  */
 export const runDisconnect = async (input?: string): Promise<void> => {
   const provider = parseProvider(input);
   const config = PROVIDERS[provider];
 
-  // Before the connection check, so a log left by an older version's
-  // disconnect is cleared by running it again (0022 for Google, 0019 for
-  // Microsoft).
+  // Before the connection check, so a log left by an older version is cleared
+  // by running it again.
   const forgotten =
     provider === 'google' ? await forgetGoogleWrites() : await forgetMicrosoftWrites();
   if (forgotten > 0) {
@@ -159,12 +126,8 @@ export const runDisconnect = async (input?: string): Promise<void> => {
 };
 
 /**
- * `--allow-writes <list>`, read back out of the entry `init` wrote.
- *
- * Out of the entry, deliberately, and not out of this process's arguments: the
- * grant belongs to the install, and `status` typed in a terminal carries none
- * of it. Reporting what argv happens to say would tell every user their install
- * is read-only, including the ones it is not.
+ * `--allow-writes <list>`, read from the entry `init` wrote, never from this
+ * process's arguments: the grant belongs to the install.
  */
 const recordedGrants = (args: unknown): WriteCapability[] => {
   if (!Array.isArray(args)) return [];
@@ -174,20 +137,15 @@ const recordedGrants = (args: unknown): WriteCapability[] => {
   try {
     return parseGrants(value);
   } catch {
-    // A malformed entry is reported by `status`, and `init` refuses to write
-    // one. Connecting is not the moment to fail on it: asking for the read
-    // scopes still leaves a working connection, where throwing leaves none.
+    // A malformed entry is reported by `status`; connecting with the read
+    // scopes still works.
     return [];
   }
 };
 
 /**
- * What this install was granted, read from the Claude Desktop entry.
- *
- * The same reasoning as `status`: the grant belongs to the install, and
- * `artist-mcp connect google` typed in a terminal carries none of it. Reading
- * argv here would ask every user for the read-only scopes and quietly leave a
- * granted install unable to write.
+ * What this install was granted, read from the Claude Desktop entry, not from
+ * argv.
  */
 const installedGrants = async (): Promise<WriteCapability[]> => {
   try {
@@ -231,22 +189,10 @@ const isPresent = async (path: string): Promise<boolean> => {
 };
 
 /**
- * Check what `init` wrote, not only what `connect` did.
- *
- * The connection lines alone leave the most confusing failure uncovered,
- * because it is not a connection problem: `init` records absolute paths, so
- * moving the checkout or renaming the playbook directory leaves an entry
- * launching something that no longer exists. Nothing complains — the server
- * starts, `status` reports both providers connected, and the install looks
- * entirely healthy right up until every workflow tool fails naming a directory
- * the user may have forgotten about.
- *
- * Renaming ~/artist-playbooks to ~/artist-mcp produced exactly that. This turns
- * it into one line in the terminal.
- *
- * Nothing here is re-derived: the pack is resolved through `resolveRegistry`,
- * the same call the server loads from, so this report cannot disagree with what
- * actually runs.
+ * Check what `init` wrote, not only what `connect` did: `init` records absolute
+ * paths, and a moved checkout or playbook directory leaves an entry launching
+ * nothing. Resolved through `resolveRegistry`, the same call the server loads
+ * from.
  */
 const describeInstall = async (): Promise<void> => {
   const path = configPath();
@@ -297,9 +243,7 @@ const describeInstall = async (): Promise<void> => {
     return;
   }
 
-  // A local pack that cannot be read must never be reported as fine, for the
-  // same reason it must never fall back silently: the user said which rules
-  // govern their work, and running different ones misreports what is in force.
+  // A local pack that cannot be read is never reported as fine.
   try {
     setLocalAgentRoot(agentsDir);
     const { entries, localRoot } = await resolveRegistry();
@@ -342,9 +286,7 @@ export const runStatus = async (): Promise<void> => {
 
     console.log(`${label} connected ${entry.connectedAt.slice(0, 10)} — ${entry.scope}`);
 
-    // On its own line and only when there is something to say. A connection
-    // with a week left says nothing, so the day it does say something the line
-    // is new rather than furniture.
+    // Only when there is something to say.
     const notice = expiryNotice(name, entry);
     if (notice !== undefined) {
       console.log(`${' '.repeat(11)}${notice}`);

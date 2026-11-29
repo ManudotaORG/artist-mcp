@@ -1,17 +1,8 @@
 /**
- * Creating a OneNote page, and nothing else.
- *
- * The counterpart to `calendar.ts`, with one structural difference worth
- * stating at the top: there is no boundary in this file. `calendar.ts` decides
- * which events may be deleted, because Google grants create and delete with the
- * identical scope and nothing but our code separates them. Here the token holds
- * `Notes.Create`, which cannot express an edit or a delete at all — verified
- * against a real notebook: 403 on both, against a page the token had just
- * created itself.
- *
- * So the rules below are about not writing rubbish into someone's knowledge
- * base. They are not what stops this tool damaging a page the musician wrote;
- * Microsoft is. See docs/decisions/0003-onenote-writes.md.
+ * Creating a OneNote page or section, and nothing else. No boundary lives in
+ * this file: `Notes.Create` cannot edit or delete (a 403 on both, verified), so
+ * Microsoft keeps that line. The rules below keep rubbish out of the knowledge
+ * base. See 0003.
  */
 
 import { graphGet, onenoteCreatePage, onenoteCreateSection } from './api.js';
@@ -24,12 +15,8 @@ const failure = (message: string): GraphError => new GraphError(message, false);
 const ONENOTE_ID = /^[A-Za-z0-9!._~-]{1,300}$/;
 
 /**
- * The refusal for a section_id that is not an id, which in practice means a
- * section's name: no tool lists section ids — `list_notebooks` names sections,
- * and every other id a tool prints is a page's — so a model told to put a page
- * "in Claude Test" passes the name. Found on hosted (2026-11-25), where the bare
- * "section_id is malformed." left ChatGPT to guess its way to source_page. The
- * refusal now says what does work, which is where a rule holds best.
+ * The refusal for a section_id that is not an id, usually a section's name,
+ * since no tool lists section ids: it says what does work.
  */
 const notASectionId = (value: string): GraphError =>
   failure(
@@ -41,9 +28,8 @@ const notASectionId = (value: string): GraphError =>
   );
 
 /**
- * A page long enough to be worth creating and short enough to stay one working
- * unit. The cap is not a Graph limit — it is the "one page is one working unit"
- * rule, which a 40,000-character dump would break as surely as a bad edit.
+ * Long enough to be worth creating, short enough to stay one working unit; not
+ * a Graph limit.
  */
 const MAX_BODY_CHARS = 20_000;
 const MAX_TITLE_CHARS = 200;
@@ -60,9 +46,8 @@ export type PageDraft = {
 export type SectionRef = { id: string; name: string; notebook: string | null };
 
 /**
- * A picture for the page, already fetched by the tool handler through its own
- * Google operation. Never a model's input: the handler builds these from what
- * `load_gmail_image` returned. See docs/decisions/0012-images-on-a-new-page.md.
+ * A picture for the page, fetched by the tool handler through its own Google
+ * operation, never a model's input. See 0012.
  */
 export type DraftImage = {
   media_type: string;
@@ -114,17 +99,8 @@ export const imagesFrom = (value: unknown): DraftImage[] => {
 };
 
 /**
- * The same placeholder rule the calendar enforces, and for a stronger reason.
- *
- * A page is the knowledge base. An unsettled value written into it does not
- * merely sit in a calendar where someone notices it — it becomes a source a
- * later session reads back as though the notebook had settled the question.
- * `policy:divergence` exists precisely so that two pages disagreeing is never
- * resolved silently; writing `TBC` as though it were a fact resolves it in the
- * worst available direction.
- *
- * Case-sensitive, as the calendar's is: "Unknown Pleasures tribute night" is a
- * real gig, and matching case-insensitively refused it.
+ * The calendar's placeholder rule: an unsettled value written into a page is
+ * later read back as settled. Case-sensitive, as the calendar's is.
  */
 const PLACEHOLDERS = ['UNKNOWN', 'TBC', 'TBD', 'T.B.C', 'T.B.D'];
 
@@ -138,15 +114,9 @@ const unsettled = (value: string): boolean => {
 };
 
 /**
- * Refuse to write a title the notebook has not settled.
- *
- * The title only, not the body — the one real departure from the calendar, and
- * deliberate. A page is prose, and prose legitimately says "the fee is still
- * TBC": that sentence is the musician's own record of an open question, and
- * refusing it would leave this tool unable to write down the very thing the
- * notebook is for. A *title* reading `TBC` is a different object. It is the
- * page's identity, it is what every later session sees in `list_notes`, and
- * nothing is gained by letting it be a placeholder.
+ * Refuse a title the notebook has not settled. The title only: prose may
+ * legitimately say "the fee is still TBC", but a title is the page's identity
+ * in every later listing.
  */
 export const refuseUnsettled = (draft: PageDraft): void => {
   if (unsettled(draft.title)) {
@@ -195,10 +165,7 @@ export const draftFrom = (params: Record<string, unknown>): PageDraft => {
   return { section_id: sectionId, title, body, source_page: sourcePage };
 };
 
-/**
- * XHTML entities. Ampersand first, or the escapes introduced by the later
- * replacements get escaped in turn.
- */
+/** XHTML entities, ampersand first. */
 const escapeXml = (value: string): string =>
   value
     .replace(/&/g, '&amp;')
@@ -208,14 +175,9 @@ const escapeXml = (value: string): string =>
     .replace(/'/g, '&apos;');
 
 /**
- * The page as OneNote takes it: an XHTML document, not JSON.
- *
- * Everything the caller supplied is escaped, and the only markup here is the
- * document's own. That is not tidiness. A model composing a page from an email
- * or an attachment is passing through text it did not author, and unescaped
- * HTML in a body would let that text decide what the page contains. The body is
- * plain text by design and blank lines are the only structure it carries, so
- * there is no markup to preserve and nothing is lost by escaping all of it.
+ * The page as OneNote takes it: an XHTML document, not JSON. Everything
+ * supplied is escaped, so text from mail cannot decide the page's markup; blank
+ * lines are the only structure.
  */
 export const pageXhtml = (draft: PageDraft, images: DraftImage[] = []): string => {
   const paragraphs = draft.body
@@ -271,14 +233,8 @@ const renderDraft = (draft: PageDraft, section: SectionRef, images: DraftImage[]
   ].join('\n');
 
 /**
- * Where a page would go, resolved from the page it was composed from.
- *
- * A section id is not something a musician has or could check, and OneNote has
- * no `primary` the way a calendar does — nothing makes one section the obvious
- * default. What there is, always, is the working unit the request came from.
- * Putting the new page beside it is both the sane default and the one a
- * musician can verify, because the preview names the section in words rather
- * than as an id.
+ * Where a page would go: beside the page it was composed from, which the
+ * musician can recognise by name.
  */
 export const sectionOfPage = async (token: string, pageId: string): Promise<SectionRef> => {
   const res = await graphGet(
@@ -344,11 +300,8 @@ const sectionFor = async (
 };
 
 /**
- * Create the page.
- *
- * No preview and no token since 0009: a new page overwrites nothing. The section
- * is resolved here, from source_page or section_id, and the result carries the
- * page as written and the section it landed in — what the preview used to show.
+ * Create the page, in one call (0009): a new page overwrites nothing. The
+ * result carries the page as written and the section it landed in.
  */
 export async function createPage(
   token: string,
@@ -403,20 +356,16 @@ export async function createPage(
 }
 
 /**
- * Characters OneNote refuses in a section name, and its length limit. Checked
- * here so a refusal names the problem instead of arriving as a bare 400.
+ * Characters OneNote refuses in a section name, and its length limit, so a
+ * refusal names the problem.
  */
 const SECTION_NAME_FORBIDDEN = /[?*\\/:<>|&#'%~"]/;
 const MAX_SECTION_NAME_CHARS = 50;
 
 /**
- * Create one section in a named notebook.
- *
- * The notebook is resolved by name here, after the tool has already checked the
- * name against the live list and its notebook_key. An existing section of the
- * same name is refused rather than duplicated: two sections with one name are
- * exactly what `list_notes` with `section` cannot tell apart.
- * See docs/decisions/0011-creating-sections.md.
+ * Create one section in a named notebook, already checked against the live list
+ * and notebook_key. A section of the same name is refused: two would be
+ * indistinguishable to `list_notes`. See 0011.
  */
 export async function createSection(
   token: string,

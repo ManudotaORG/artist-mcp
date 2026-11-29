@@ -410,7 +410,7 @@ test('the answer puts unsettled tasks first, says why, and counts them apart', a
   const { text } = await run({ tasks: true, section: 'Vidala-Tournee' }, { content: () => asHtml(html) });
   const block = text.slice(text.indexOf('## '));
   assert.ok(block.indexOf('Vertragsdaten') < block.indexOf('Hotel buchen'), 'unsettled leads');
-  assert.match(text, /UNSETTLED: the tag says open, the row says "am 18\.10\.2026 von Ruben an Agnes weitergeleitet"\. Not open, done or delegated until Ruben settles it\./);
+  assert.match(text, /UNSETTLED: the tag says open, the row says "am 18\.10\.2026 von Ruben an Agnes weitergeleitet"\. Not open, done or delegated until the musician settles it\./);
   assert.match(text, /1 open, 1 unsettled, 0 done\./);
   assert.doesNotMatch(text, /Delegiert/, 'an open task is never a handover');
 });

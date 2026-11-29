@@ -1,10 +1,6 @@
 /**
  * Google Calendar: supporting evidence, like Gmail. An event corroborates a
  * page; it is never the working unit.
- *
- * Ported from the edge function. The two normalisations here — all-day events
- * and recurring series — are both cases where the obvious code returns
- * something plausible and wrong, so they moved across unchanged.
  */
 
 import { DuplicateEventError, GraphError, ScopeError } from './client.js';
@@ -17,7 +13,6 @@ import {
 } from './api.js';
 import { recordWrite, type RecordWrite } from './audit.js';
 
-/** The edge function returned HTTP statuses; here the message is the whole signal. */
 const failure = (message: string): GraphError => new GraphError(message, false);
 
 type CalendarTime = { dateTime?: string; date?: string; timeZone?: string };
@@ -42,9 +37,8 @@ type CalendarEvent = {
 };
 
 /**
- * Google's event palette, by the names its Calendar UI shows. The ids are
- * fixed; the `/colors` endpoint returns only hex, so the names live here.
- * See docs/decisions/0013-editing-any-calendar-event.md.
+ * Google's event palette, by the names its Calendar UI shows; `/colors` returns
+ * only hex.
  */
 export const EVENT_COLORS = {
   '1': 'Lavender',
@@ -64,7 +58,7 @@ export const COLOR_NAMES = Object.values(EVENT_COLORS) as [string, ...string[]];
 
 /**
  * An event without its own colour shows its calendar's, from a different
- * palette of 24. Said as such rather than matched to the nearest event colour.
+ * palette: said as such, not matched to the nearest.
  */
 export const colorName = (colorId: string | undefined | null): string =>
   colorId ? (EVENT_COLORS as Record<string, string>)[colorId] ?? `colour ${colorId}` : 'calendar default';
@@ -83,20 +77,17 @@ export const colorIdFor = (name: unknown): string | null => {
 };
 
 /**
- * Calendar ids are `primary` or an email-shaped address. Checked because the
- * value is a caller-supplied path segment.
+ * `primary` or an email-shaped address; checked because it is a caller-supplied
+ * path segment.
  */
 const CALENDAR_ID = /^[A-Za-z0-9._%+@#-]{1,320}$/;
 /** Event ids are base32hex-ish; recurring instances append `_<timestamp>`. */
 const EVENT_ID = /^[A-Za-z0-9_-]{1,1024}$/;
 
 /**
- * Normalise a Calendar time into one shape.
- *
- * An event carries `dateTime` OR `date`, never both: timed events use the
- * first, all-day events the second. Reading only `dateTime` therefore returns
- * nothing for every all-day event, which is how a festival or a tour block is
- * usually recorded — the failure is silent and looks like an empty calendar.
+ * Normalise a Calendar time. An event carries `dateTime` (timed) or `date`
+ * (all-day), never both; reading only `dateTime` silently drops every all-day
+ * event.
  */
 export function eventTime(t: CalendarTime | undefined): {
   value: string | null;
@@ -109,10 +100,8 @@ export function eventTime(t: CalendarTime | undefined): {
 }
 
 /**
- * Events carry their own time zone, which need not be the musician's. Times are
- * returned as the API states them and always paired with their zone, rather
- * than rendered into an ambient local time that silently differs between
- * whoever formats it.
+ * Times are returned as the API states them, always paired with their zone,
+ * never rendered into an ambient local time.
  */
 export function shapeEvent(e: CalendarEvent) {
   const start = eventTime(e.start);
@@ -138,15 +127,9 @@ const PAGE = 25;
 const MAX_PER_SERIES = 3;
 
 /**
- * Keep at most `limit` occurrences of any one recurring series.
- *
- * A weekly rehearsal expands to dozens of instances and, ordered by start time,
- * crowds every other event out of the page: a real calendar returned 23
- * rehearsals and two other events. The first few occurrences answer "when does
- * this recur"; the rest push out the concert the page is actually about.
- *
- * Non-recurring events are never thinned, and the count of what was dropped is
- * returned so the caller can say so rather than implying an empty diary.
+ * Keep at most `limit` occurrences of any recurring series, so a weekly
+ * rehearsal cannot crowd out the rest. Non-recurring events are never thinned,
+ * and the dropped count is returned.
  */
 export function thinRecurring(
   events: CalendarEvent[],
@@ -171,12 +154,8 @@ export function thinRecurring(
 }
 
 /**
- * List events in a window, earliest first.
- *
- * singleEvents=true is not optional. Without it the API returns recurrence
- * *rules* rather than occurrences, so a weekly rehearsal appears once, at its
- * first date, carrying an RRULE that reads as a single event on the wrong day.
- * orderBy=startTime is only accepted alongside it.
+ * List events in a window, earliest first. singleEvents=true is required:
+ * without it a series comes back as one rule on its first date.
  */
 export async function listEvents(
   token: string,
@@ -199,17 +178,13 @@ export async function listEvents(
     return d.toISOString();
   };
 
-  // Defaults lean recent-and-ahead: corroborating next month's concert is the
-  // common case, but a page about last week still needs its evidence, so the
-  // window opens slightly in the past rather than at now.
+  // The default window opens slightly in the past: a page about last week still
+  // needs its evidence.
   const now = Date.now();
   const params = new URLSearchParams({
     singleEvents: "true",
     orderBy: "startTime",
-    // Fetched wide and thinned below. A weekly series expands to ~50 instances
-    // a year, so asking for exactly the number to be returned means one
-    // rehearsal fills the whole page and a concert three months out is never
-    // seen at all.
+    // Fetched wide and thinned below, or one weekly series fills the page.
     maxResults: "100",
     timeMin: iso(rawTimeMin, new Date(now - 7 * 86_400_000).toISOString()),
     timeMax: iso(rawTimeMax, new Date(now + 365 * 86_400_000).toISOString()),
@@ -224,9 +199,8 @@ export async function listEvents(
   );
   const items = ((await res.json()) as { items?: CalendarEvent[] }).items ?? [];
 
-  // Expanding a series also yields its cancelled instances. A cancelled
-  // occurrence is not evidence that something is happening, so it is dropped
-  // here — read_event still reports the status if one is asked for by id.
+  // Cancelled instances of a series are dropped; read_event still reports
+  // status by id.
   const live = items.filter((e) => e.status !== "cancelled");
 
   const { kept, omitted } = thinRecurring(live, MAX_PER_SERIES);
@@ -267,7 +241,6 @@ export async function readEvent(token: string, rawEventId: unknown, rawCalendarI
   };
 }
 
-
 type CalendarListEntry = {
   id?: string;
   summary?: string;
@@ -278,21 +251,10 @@ type CalendarListEntry = {
 };
 
 /**
- * Which calendars this musician has.
- *
- * The point is not the list, it is what the list lets a later answer say. A
- * search of `primary` that finds nothing cannot tell "this gig is not in the
- * diary" from "this gig is on the calendar I did not look at", and the second
- * is common: gigs land on a band or a venue calendar far more often than a
- * musician expects. Absence is only evidence once the reach of the look is
- * known — see `policy:evidence`, and
- * docs/decisions/0001-opt-in-calendar-writes.md.
- *
- * `calendar.calendarlist.readonly` was added for this, so a connection made
- * before it exists cannot answer. That is not a failure: `primary` is still
- * readable and still worth reading. The result therefore says it is partial and
- * why, rather than throwing, because a caller that cannot list calendars must
- * still be able to say what it did and did not cover.
+ * Which calendars this musician has, so a later absence can say which calendars
+ * it searched (see `policy:evidence`). A connection made before
+ * `calendar.calendarlist.readonly` cannot list them; the result then says it is
+ * partial rather than throwing.
  */
 export async function listCalendars(token: string) {
   let items: CalendarListEntry[];
@@ -300,9 +262,7 @@ export async function listCalendars(token: string) {
     const res = await calendarGet('/users/me/calendarList', token, CALENDAR_LIST_NEED);
     items = ((await res.json()) as { items?: CalendarListEntry[] }).items ?? [];
   } catch (err) {
-    // Only the gap this call can work around. A real fault still throws — the
-    // whole reason ScopeError is its own type is so that this catch cannot
-    // quietly swallow one.
+    // Only the gap this call can work around; a real fault still throws.
     if (err instanceof ScopeError && err.optional) {
       return {
         calendars: [],
@@ -320,9 +280,7 @@ export async function listCalendars(token: string) {
   }
 
   const calendars = items
-    // A deleted entry is a calendar the musician removed from their list. It is
-    // not somewhere a gig can be, and offering it would invite a look that
-    // cannot find anything.
+    // A deleted entry is a calendar the musician removed from their list.
     .filter((c) => c.deleted !== true && typeof c.id === 'string')
     .map((c) => ({
       id: c.id as string,
@@ -337,15 +295,11 @@ export async function listCalendars(token: string) {
   return { calendars, complete: true, limitation: null };
 }
 
-
 // ------------------------------------------------------- creating an event
 
 /**
- * The fields that define an event, in a fixed order.
- *
- * Fixed because both the confirmation token and the idempotency id are hashes
- * of this, and a shape that varied with key order would make the same event
- * hash differently between two calls.
+ * The fields that define an event, in a fixed order: the confirmation token and
+ * the idempotency id are hashes of this.
  */
 export type EventDraft = {
   calendar_id: string;
@@ -358,8 +312,8 @@ export type EventDraft = {
   location: string | null;
   description: string | null;
   /**
-   * Google's colour id, or null for the calendar's own. Deliberately absent
-   * from `canonical`: adding it would change every existing id.
+   * Google's colour id, or null for the calendar's own. Absent from
+   * `canonical`, which would change every existing id.
    */
   color_id?: string | null;
 };
@@ -376,9 +330,8 @@ const canonical = (d: EventDraft): string =>
   ].join(' ');
 
 /**
- * Google accepts a client-set event id, which is what makes a retry safe: the
- * second attempt collides with 409 rather than double-booking. Its ids are
- * base32hex — digits and `a`-`v` — 5 to 1024 characters, unique per calendar.
+ * Google accepts a client-set event id, so a retry collides with 409 instead of
+ * double-booking. base32hex, 5 to 1024 characters.
  */
 const base32hex = (bytes: Uint8Array): string => {
   const alphabet = '0123456789abcdefghijklmnopqrstuv';
@@ -403,37 +356,20 @@ const digest = async (prefix: string, draft: EventDraft): Promise<string> => {
 };
 
 /**
- * The event's id in Google, which is what stops a retry double-booking.
- *
- * Derived from the payload alone, never from a confirmation. 0001 kept it apart
- * from the token so that dropping the token would not drop double-booking
- * protection with it, and 0009 is where that paid off.
+ * The event's id in Google, derived from the payload alone, never from a
+ * confirmation, so double-booking protection does not depend on one.
  */
 export const ARTIST_ID_PREFIX = 'artist';
 
 export const idempotencyId = async (draft: EventDraft): Promise<string> =>
-  // Prefixed so a human reading their calendar's raw data can tell where the
-  // event came from, and trimmed because Google caps ids at 1024 characters
-  // while 32 base32hex characters is already 160 bits.
-  //
-  // The prefix is load-bearing beyond legibility: it is what makes deleting
-  // safe to offer at all, since only an id carrying it may be removed.
+  // Prefixed and trimmed to 160 bits. The prefix marks an event this tool
+  // created, which is what lets it be deleted in one call.
   `${ARTIST_ID_PREFIX}${(await digest('event', draft)).slice(0, 32)}`;
 
 /**
- * Anything a page left unsettled, in the spellings the pack actually uses.
- *
- * Case-sensitive for the placeholder words, which is not fussiness: the pack
- * writes `UNKNOWN` in capitals, and matching case-insensitively refused
- * "Unknown Pleasures tribute night" — a real gig title, and a refusal a
- * musician could do nothing about except rename their own event. A field that
- * is *only* the word is caught in any case, since "unknown" alone is never a
- * venue.
- *
- * The trade is deliberate. A lowercase "unknown" buried in a sentence gets
- * through, and the playbook rule still governs the session that composed it;
- * refusing every occurrence would block legitimate writes to prevent a case
- * the preview already shows the musician.
+ * Anything a page left unsettled. Case-sensitive for the placeholder words
+ * ("Unknown Pleasures tribute night" is a real title); a field that is only the
+ * word is caught in any case.
  */
 const PLACEHOLDERS = ['UNKNOWN', 'TBC', 'TBD', 'T.B.C', 'T.B.D'];
 const unsettled = (value: string): boolean => {
@@ -446,13 +382,8 @@ const unsettled = (value: string): boolean => {
 };
 
 /**
- * Refuse to write a value the notebook has not settled.
- *
- * This is the rule that matters most in the decision record, and it lives here
- * rather than only in a playbook because a playbook governs a session while
- * this governs the write. Two pages disagreeing about a date is exactly what
- * `policy:divergence` spends its length refusing to decide; a write would
- * decide it silently, durably, and where other people can see it.
+ * Refuse to write a value the notebook has not settled. Here rather than only
+ * in a playbook: a playbook governs a session, this governs the write.
  */
 export const refuseUnsettled = (draft: EventDraft): void => {
   const fields: [string, string | null][] = [
@@ -472,7 +403,6 @@ export const refuseUnsettled = (draft: EventDraft): void => {
     }
   }
 };
-
 
 /** Shape-check what a caller gave us, before any of it is hashed or written. */
 const draftFrom = (params: Record<string, unknown>): EventDraft => {
@@ -505,9 +435,7 @@ const draftFrom = (params: Record<string, unknown>): EventDraft => {
     }
   }
 
-  // A timed event with no zone is the bug this file already warns about in the
-  // other direction: the calendar's zone need not be the reader's, and letting
-  // one be assumed here writes a gig an hour out and looks entirely correct.
+  // A timed event must carry its zone: an assumed one writes a gig an hour out.
   const timeZone = text(params.time_zone, 'time_zone', false);
   if (!allDay && !timeZone) {
     throw failure(
@@ -521,13 +449,8 @@ const draftFrom = (params: Record<string, unknown>): EventDraft => {
     throw failure('The event ends before it starts.');
   }
 
-  // Equal ends are the subtler half, and they differ by kind.
-  //
-  // Google treats an all-day `end.date` as exclusive: a gig on the 11th ends on
-  // the 12th. `end` equal to `start` is an empty range, which Google refuses —
-  // and a model that does not know the convention writes it without hesitating.
-  // A timed event of zero length is not a gig either. Refused here rather than
-  // surfacing as a Google 400 that says nothing about what to do.
+  // Google treats an all-day `end.date` as exclusive, so `end` equal to `start`
+  // is an empty range; a timed event of zero length is refused too.
   if (end === start) {
     throw failure(
       allDay
@@ -569,17 +492,9 @@ const renderDraft = (draft: EventDraft): string => {
 };
 
 /**
- * Everything already on the stretch the event would occupy.
- *
- * The start day alone was enough while every event was one day long. It stopped
- * being enough the moment spans arrived: a fortnight written straight through
- * an occupied week returned "nothing else is on that day" and was telling the
- * truth about the one day it had looked at, which is the most misleading form
- * a true answer can take.
- *
- * Google's `timeMax` is exclusive and an all-day `end` is exclusive too, so the
- * window is the draft's own range — no arithmetic, and none of the off-by-one
- * this file has already been bitten by.
+ * Everything already on the stretch the event would occupy, not just its first
+ * day. `timeMax` and an all-day `end` are both exclusive, so the window is the
+ * draft's own range.
  */
 const occupying = async (token: string, draft: EventDraft) => {
   const { events } = await listEvents(
@@ -593,12 +508,8 @@ const occupying = async (token: string, draft: EventDraft) => {
 };
 
 /**
- * Say which kind of "already taken" this is.
- *
- * A cancelled event is one sitting in that calendar's bin, where Google keeps it
- * for 30 days and where it goes on holding its id. Recreating the same event is
- * therefore impossible until it is restored or the bin expires — which is a
- * thing the musician can act on, unlike "already in the calendar".
+ * Say which kind of "already taken": a cancelled event sits in the calendar's
+ * bin for 30 days, still holding its id.
  */
 const describeDuplicate = async (
   token: string,
@@ -646,14 +557,9 @@ const eventBody = async (draft: EventDraft) => {
 };
 
 /**
- * Create the event.
- *
- * No preview and no token since 0009: a created event is visible and this tool
- * can delete it, so the defence is that a wrong one is found and undone rather
- * than prevented. What the preview used to show therefore comes back with the
- * result — the event as written, and everything already on those dates in that
- * calendar — so a near-duplicate is named in the same message that reports the
- * write. Listed before writing, so the event being created is not in the list.
+ * Create the event, in one call (0009): a created event is visible and can be
+ * deleted. The result carries the event as written and what else is on those
+ * dates, listed before writing.
  */
 export async function createEvent(
   token: string,
@@ -670,11 +576,8 @@ export async function createEvent(
   try {
     res = await calendarInsertEvent(draft.calendar_id, body, token);
   } catch (err) {
-    // The id is taken. Whether that means "it is already there" or "it is in
-    // the bin" is the difference between a reassuring answer and one that sends
-    // someone hunting for an event they cannot see, so it is looked up rather
-    // than guessed. Confirmed against a real calendar: deleting an event and
-    // creating it again lands here, with the trashed event still holding the id.
+    // The id is taken: looked up, because "already there" and "in the bin" need
+    // different answers.
     if (err instanceof DuplicateEventError) {
       throw await describeDuplicate(token, draft.calendar_id, body.id);
     }
@@ -682,11 +585,8 @@ export async function createEvent(
   }
   const created = (await res.json()) as CalendarEvent;
 
-  // Here, not in the tool handler that used to hold it. A record kept one layer
-  // above the write is a record of calls to that layer, and anything reaching
-  // the write another way leaves no trace at all — which is exactly what
-  // happened the first time this was run against a real calendar. The audit has
-  // to sit where the event is created or it is not an audit.
+  // Recorded where the event is created, so no path reaches the write without a
+  // trace.
   await record({
     operation: 'create_calendar_event',
     summary: renderDraft(draft),
@@ -703,12 +603,11 @@ export async function createEvent(
   };
 }
 
-
 // -------------------------------------------------------- removing an event
 
 /**
- * Fetch the event as it stands, so what a delete reports is what was really
- * there rather than a description of it.
+ * Fetch the event as it stands, for an operation allowed only on events this
+ * tool created.
  */
 const fetchForDeletion = async (
   token: string,
@@ -719,10 +618,8 @@ const fetchForDeletion = async (
   if (!EVENT_ID.test(eventId)) throw failure('event_id is malformed.');
   if (!CALENDAR_ID.test(calendarId)) throw failure('calendar_id is malformed.');
 
-  // The rule the whole capability rests on. An id without the prefix belongs to
-  // an event somebody else made — typed in by hand, or shared onto the calendar
-  // — and this tool has no business removing it. Checked before the fetch, so a
-  // refusal does not depend on the event being readable.
+  // Only an event this tool created (the `artist` prefix) can be moved this
+  // way; checked before the fetch.
   if (!eventId.startsWith(ARTIST_ID_PREFIX)) {
     throw failure(
       `That event was not created by artist-mcp, so it cannot be ${verb} here. ` +
@@ -735,20 +632,15 @@ const fetchForDeletion = async (
     `/calendars/${encodeURIComponent(calendarId)}/events/${encodeURIComponent(eventId)}`,
     token,
   );
-  // The prefix says this tool once made an event with this id, not that what is
-  // there now is still only that: the organiser of an event made with
-  // artist-mcp can add guests in Google Calendar, and each guest's copy keeps
-  // the id; the musician can make one repeat. A reschedule deletes the
-  // original, so it is refused for what any delete is refused for. It checked
-  // the prefix alone until the 2026-11-29 review.
+  // The prefix says only that this tool made the id: since then the event may
+  // have gained guests or a recurrence, so the shared refusals apply.
   return refuseUnchangeable((await res.json()) as CalendarEvent, verb);
 };
 
 /**
  * The events no change or removal should reach, whoever made them: someone
- * else's invitation, a whole recurring series, and an entry that is not an
- * ordinary event. Shared by every path that writes to an existing event, so
- * none of them can skip it.
+ * else's invitation, a whole recurring series, an entry that is not an ordinary
+ * event. Every path that writes to an existing event goes through it.
  */
 const refuseUnchangeable = (event: CalendarEvent, verb: string): CalendarEvent => {
   // Your copy of someone else's invitation. Editing it changes nothing for
@@ -773,14 +665,8 @@ const refuseUnchangeable = (event: CalendarEvent, verb: string): CalendarEvent =
 };
 
 /**
- * An instant, written in the zone it belongs to.
- *
- * Google answers with the instant, often as UTC, while the event carries its own
- * zone. Printing the two side by side reads as a local time and is wrong by the
- * offset: a 20:00 gig in Madrid renders as "18:00:00Z (Europe/Madrid)", which a
- * musician checking a deletion reads as six in the evening. The file already
- * warns about this in the other direction, and it is worse here, because the
- * whole point of the preview is that a person can check it.
+ * An instant, written in the zone it belongs to: Google often answers in UTC,
+ * and printed beside the event's zone it reads as local time.
  */
 const inZone = (value: string | null, zone: string | null): string => {
   if (value === null) return 'unknown';
@@ -822,11 +708,8 @@ const renderExisting = (e: CalendarEvent, calendarId: string): string => {
 // ------------------------------------------- changing any event (0013)
 
 /**
- * Fetch any event for a change, and refuse the kinds no change should reach.
- *
- * The `artist` prefix no longer gates this: since 0013 an event the musician
- * made can be edited or deleted, behind a confirmation. What is still refused
- * is refused here, before anything is shown as possible.
+ * Fetch any event for a change, and refuse what no change should reach (see
+ * `refuseUnchangeable`).
  */
 const fetchForChange = async (
   token: string,
@@ -846,8 +729,7 @@ const fetchForChange = async (
 
 /**
  * The confirmation for a change: binds the event as it is now (its etag) and
- * exactly what would happen to it. A token from a preview of anything else, or
- * of this event before it changed, does not match.
+ * exactly what would happen to it.
  */
 const confirmationFor = async (
   kind: string,
@@ -877,14 +759,9 @@ const calendarIdFrom = (params: Record<string, unknown>): string =>
     : 'primary';
 
 /**
- * Remove one event.
- *
- * An event artist-mcp created goes in one call, as since 0009. Any other event
- * is the musician's own: the first call returns it with a confirmation token
- * and deletes nothing, and only a second call carrying that token deletes it.
- *
- * The audit records the whole event as its pre-image. A wrong create leaves
- * something visible; a wrong delete leaves a gap, and nobody notices absence.
+ * Remove one event. One this tool created goes in one call; any other is
+ * returned with a confirmation token first and deleted only on a second call
+ * carrying it. The whole event is recorded as the pre-image.
  */
 export async function deleteEvent(
   token: string,
@@ -933,12 +810,9 @@ export async function deleteEvent(
 const EDITABLE = ['summary', 'start', 'end', 'time_zone', 'location', 'description', 'color'] as const;
 
 /**
- * Change one event in place: title, times, location, notes or colour.
- *
- * Always two calls. The first, without a token, writes nothing and returns the
- * event as it is, what would change, and a token binding both. The second, with
- * that token, sends one PATCH guarded by the etag. The whole event as it was is
- * the pre-image in the audit. See docs/decisions/0013-editing-any-calendar-event.md.
+ * Change one event in place: title, times, location, notes or colour. Two
+ * calls: the first returns the event, the change and a token binding both; the
+ * second sends one PATCH guarded by the etag. See 0013.
  */
 export async function editEvent(
   token: string,
@@ -1049,36 +923,20 @@ export async function editEvent(
   return { changed: written, changes: changes.join('\n'), calendar_id: calendarId, event_id: eventId };
 }
 
-
 // ---------------------------------------------------- rescheduling an event
 
 /**
- * Moving an event is a create and a delete, not an update.
- *
- * Google will happily patch an event in place, and this deliberately does not.
- * `idempotencyId` is a hash of every field, so identity here *is* content: patch
- * the date and the event keeps an id that no longer describes it, the
- * double-book guard stops matching, and the next create of the same task lands
- * a second copy nobody asked for. Deriving the id is what makes a retry safe and
- * what makes deleting safe to offer, and neither survives an in-place edit.
- *
- * So the pair below writes the new event first and removes the old one after.
- * That order is the whole design: interrupted between the two, it leaves a
- * visible duplicate that anyone can see and clean up. The other order leaves a
- * gap, and nobody notices absence.
- *
- * The cost, which callers must say out loud before offering this: the new event
- * is a new event. Reminders set on the old one, and notifications other people
- * on a shared calendar arranged for it, do not come across.
+ * Moving an event is a create and a delete, not an update: the id is a hash of
+ * the content, so patching the date would leave an id that no longer describes
+ * it. The new event is written first, so an interruption leaves a visible
+ * duplicate rather than a gap. Reminders set on the old event do not come
+ * across.
  */
 
 /**
- * The source event and the destination draft.
- *
- * `to_calendar_id` defaults to the calendar the event is already on, so moving
- * between calendars and moving in time are the same operation — which they are,
- * mechanically, and splitting them would mean two tools that do one thing each
- * and a third case nobody built for doing both at once.
+ * The source event and the destination draft. `to_calendar_id` defaults to the
+ * event's own calendar, so a move in time and a move between calendars are one
+ * operation.
  */
 const rescheduleFrom = (params: Record<string, unknown>) => {
   const fromCalendarId =
@@ -1107,12 +965,8 @@ const refuseUnchanged = async (eventId: string, draft: EventDraft): Promise<void
 };
 
 /**
- * Write the new event, then remove the old one.
- *
- * Each half is audited separately and under its own operation name, because the
- * audit has to remain readable as a list of what actually reached Google. A
- * reschedule that half-completed is two rows saying so, not one row implying a
- * move that did not finish.
+ * Write the new event, then remove the old one; each half is recorded under its
+ * own operation name.
  */
 export async function rescheduleEvent(
   token: string,
@@ -1152,9 +1006,8 @@ export async function rescheduleEvent(
     source_page: typeof params.source_page === 'string' ? params.source_page : null,
   });
 
-  // The old one goes second, and a failure here is reported rather than
-  // swallowed: the musician is now looking at two events and has to be told
-  // which one to remove, by hand, rather than discovering it later.
+  // A failure to remove the old event is reported, so the musician knows which
+  // of the two to remove.
   try {
     await calendarDeleteEvent(fromCalendarId, eventId, token);
   } catch (err) {

@@ -1,14 +1,6 @@
 /**
- * What is left of the hosted client.
- *
- * This file used to be the only network surface in the package: every operation
- * went through one POST to an edge function that held the Microsoft and Google
- * credentials, and a connection key was the single secret on this machine.
- * Operations now run here, against tokens this machine owns, so the POST and
- * the key are both gone — see dispatch.ts and oauth.ts.
- *
- * What remains is the error type every layer reports through, and the version
- * helpers that decide which environment an install belongs to.
+ * The error types every layer reports through, and the version helpers that
+ * decide which environment an install belongs to.
  */
 import { createRequire } from 'node:module';
 
@@ -16,19 +8,16 @@ const require = createRequire(import.meta.url);
 const { version: packageVersion } = require('../package.json') as { version: string };
 
 /**
- * A staging build is identified by its npm version alone. It decides which
- * dist-tag `init` registers, and nothing else: it used to select the website
- * serving client configuration too, until that website was retired (#194).
+ * A staging build is identified by its npm version, which decides the dist-tag
+ * `init` registers.
  */
 const isStagingVersion = (version: string): boolean => version.includes('-staging.');
 
 export { isStagingVersion, packageVersion };
 
 /**
- * `reconnectNeeded` is the distinction worth keeping: a token that expired or
- * was revoked is the user's to fix, and everything else is not. Telling someone
- * to reconnect when reconnecting cannot help sends them round a loop that never
- * closes, which the hosted design learned the hard way.
+ * `reconnectNeeded`: a token that expired or was revoked is the user's to fix;
+ * nothing else is.
  */
 export class GraphError extends Error {
   constructor(
@@ -41,17 +30,9 @@ export class GraphError extends Error {
 }
 
 /**
- * A 403 that means "this token was never granted that", as opposed to a fault.
- *
- * Its own type because the two answers are different: a scope the product
- * cannot work without is a reconnect prompt, and a scope that only makes an
- * answer better is a sentence in the answer. A refresh token carries the scopes
- * it was granted with and adding one later does not widen it, so both are
- * permanent until the user reconnects — they are not transient failures to
- * retry, and they are not integration bugs.
- *
- * `optional` is the caller's claim, not the provider's: only the caller knows
- * whether it can produce a weaker but honest result without this.
+ * A 403 meaning the token was never granted that scope. Permanent until the
+ * user reconnects, since a refresh token keeps the scopes it was granted with.
+ * `optional` is the caller's claim that it can answer without it.
  */
 export class ScopeError extends GraphError {
   constructor(
@@ -65,13 +46,8 @@ export class ScopeError extends GraphError {
 }
 
 /**
- * Google refusing a client-set event id that is already taken.
- *
- * Its own type because "taken" has two very different causes: the event is on
- * the calendar, or it was deleted and is sitting in that calendar's bin holding
- * its id. Only the caller can tell those apart, and telling someone an event is
- * "already in the calendar" when it is in the bin sends them looking for
- * something they cannot see.
+ * Google refusing a client-set event id that is taken: the event exists, or it
+ * is in the calendar's bin still holding its id.
  */
 export class DuplicateEventError extends GraphError {
   constructor(readonly eventId: string) {

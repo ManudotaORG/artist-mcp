@@ -1,15 +1,6 @@
 /**
- * Attachment contents: PDFs, Word documents and images.
- *
- * Ported wholesale from the edge function. Every threshold here was measured
- * against real documents and the reasoning is in the comments — this is the
- * part of the port where re-deriving anything would be a mistake, so the code
- * was moved rather than rewritten.
- *
- * Three runtime differences from the Deno original, and nothing else:
- *   - HttpError became GraphError, since there is no HTTP status to return.
- *   - `npm:unpdf@1` became a normal dependency import.
- *   - Response shapes are declared, because json() is typed loosely under Deno.
+ * Attachment contents: PDFs, Word documents and images. Every threshold here
+ * was measured against real documents.
  */
 
 import { GraphError } from './client.js';
@@ -18,74 +9,40 @@ import { GMAIL_ID, extractAttachments, type GmailMessage, type GmailPart } from 
 import { htmlToText } from './notes.js';
 
 /**
- * The edge function answered with HTTP statuses; an installed copy has no
- * response to shape, so the message is the whole signal. None of these are
- * reconnect cases — they are malformed input or a provider that misbehaved.
+ * None of these are reconnect cases: malformed input, or a provider that
+ * misbehaved.
  */
 const failure = (message: string): GraphError => new GraphError(message, false);
 
-
 /**
- * Two ceilings, and neither is decoration.
- *
- * Extraction decodes a PDF into memory, and the cost tracks pages and text
- * volume rather than file size: a 195 KB, 176-page file measured 185 MB of
- * heap when every page was read at once, against a 256 MB function. So the
- * character cap is enforced *during* the page loop with an early stop, which
- * held the same file to 19 MB. A byte cap alone does not protect this.
- *
- * The byte cap is the cruder guard, on what is fetched at all. Contracts and
- * riders sit far below it — a real 7-page rider was 0.6 MB.
+ * Two ceilings. PDF extraction memory tracks pages and text, not file size (a
+ * 195 KB, 176-page file took 185 MB of heap read at once), so the character cap
+ * is enforced during the page loop with an early stop. The byte cap limits what
+ * is fetched at all.
  */
 export const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
-/**
- * Exported because `read_note` holds itself to the same number. One policy on
- * how much text may arrive in a single answer, in one place, rather than two
- * limits that happen to agree until one of them is changed.
- */
+/** Shared with `read_note`: one limit on how much text one answer may carry. */
 export const MAX_TEXT_CHARS = 40_000;
 
 /**
- * Below this many characters, a page is carrying no content of its own.
- *
- * Testing for literally zero characters does not work, and the reason is
- * mundane: nearly every rider is letterheaded, so the page holding the stage
- * plan still yields its running header. A measured example returned 99
- * characters of boilerplate against 1,633 to 2,695 on the prose pages — a page
- * that is entirely a diagram, reported as a clean read. The gap between those
- * two populations is wide, so a threshold well above a header and far below a
- * real page separates them without arithmetic nobody can follow later.
+ * Below this many characters a page carries no content of its own: nearly every
+ * rider is letterheaded, so a page that is entirely a diagram still yields its
+ * running header (99 characters against 1,600+ on prose pages).
  */
 const MIN_PAGE_CHARS = 150;
 
 /**
- * Caps for images, which are not optional either.
- *
- * pdf.js decodes to a raw bitmap rather than handing back the original stream,
- * so nothing can be passed through untouched: a 1702x2845 stage plan is 14.5 MB
- * of RGB in memory before it is encoded, and a scanned page is worse. Hence a
- * ceiling on how many are returned and how large each is sent.
- *
- * The pixel floor is what separates a diagram from furniture. A measured rider
- * carried a 0.11 MP letterhead on every page and a 4.84 MP stage plan on one;
- * that is not a close call, and a threshold between them costs nothing to
- * explain.
+ * Caps for images. pdf.js decodes to a raw bitmap (a 1702x2845 stage plan is
+ * 14.5 MB of RGB), so the count and edge are capped. The pixel floor separates
+ * a diagram from letterhead (0.11 MP against 4.84 MP measured).
  */
 const MAX_IMAGE_EDGE = 1200;
 const MAX_IMAGES_PER_CALL = 3;
 
 /**
- * How much of an image-only document is worth offering to walk through.
- *
- * At a 1200px edge a page image costs roughly 1,500 tokens to look at, so a
- * hundred-page scan is on the order of 150,000 — more than a context window,
- * and not worth spending even where it fits. Past this many pages the answer
- * stops advertising the next page and says what the file is instead, because
- * inviting a walk that cannot finish is worse than declining it: the caller
- * finds out thirty calls in.
- *
- * Raising how many pages come back per call does not help. It reaches the same
- * ceiling sooner.
+ * How much of an image-only document is worth offering to walk: at about 1,500
+ * tokens a page image, a long scan exceeds a context window, so past this the
+ * answer says what the file is instead of offering the next page.
  */
 const WALKABLE_SCAN_PAGES = 20;
 const TOKENS_PER_PAGE_IMAGE = 1500;
@@ -95,27 +52,19 @@ const MAX_PAGES_PER_CALL = 10;
 const MIN_IMAGE_PIXELS = 200_000;
 
 /**
- * pdf.js gives an image reused across pages a document-wide id prefixed `g_`,
- * which is structurally what letterhead is: the same artwork on every page. It
- * refines the pixel floor rather than replacing it — on its first appearance
- * the logo is still page-local, so the floor is what catches that one, and this
- * is an internal pdf.js convention rather than anything the PDF spec promises.
- * That is why unpdf is pinned.
+ * pdf.js gives an image reused across pages a document-wide id prefixed `g_`:
+ * letterhead. It refines the pixel floor, and is a pdf.js convention, which is
+ * why unpdf is pinned.
  */
 const SHARED_IMAGE_ID = /^g_/;
 
 /**
- * A MIME position such as "2" or "2.1", never Gmail's own id.
- *
- * Narrow on purpose: this value is interpolated into no URL, but it is quoted
- * back into an error message, and digits and dots cannot carry anything.
+ * A MIME position such as "2" or "2.1", never Gmail's own id. Quoted back into
+ * errors, so digits and dots only.
  */
 const ATTACHMENT_ID = /^\d+(\.\d+){0,8}$/;
 
-/**
- * Decode base64url to bytes. Sibling of decodeBody, which decodes to text;
- * a PDF has to stay bytes or the parser gets mojibake.
- */
+/** Decode base64url to bytes; a PDF must stay bytes. */
 export function decodeBytes(data: string): Uint8Array {
   const padded = data.replace(/-/g, "+").replace(/_/g, "/");
   const full = padded + "=".repeat((4 - (padded.length % 4)) % 4);
@@ -153,11 +102,8 @@ function pngChunk(type: string, data: Uint8Array): Uint8Array {
 }
 
 /**
- * Normalise pdf.js's three bitmap layouts to plain RGB.
- *
- * Kind 1 is one *bit* per pixel with rows padded to a byte boundary, not one
- * byte — reading it as bytes yields noise, which is the kind of bug that looks
- * like a corrupt file rather than a decoding mistake.
+ * Normalise pdf.js's three bitmap layouts to RGB. Kind 1 is one bit per pixel
+ * with rows padded to a byte.
  */
 function toRgb(
   data: Uint8Array,
@@ -263,15 +209,8 @@ function toBase64(bytes: Uint8Array): string {
 }
 
 /**
- * Wait for pdf.js to finish decoding one image.
- *
- * `getOperatorList()` resolving does not mean the images it references are
- * ready: decoding is asynchronous, and the plain `objs.get(id)` *throws* for
- * one still in flight rather than returning nothing. Catching that and moving
- * on turns a timing difference into a missing picture — observed on a real
- * scanned page whose 2782x1224 image was present the whole time. The callback
- * form waits, and the timeout keeps a never-resolving object from holding the
- * function open until the platform kills it.
+ * Wait for pdf.js to finish decoding one image: `objs.get(id)` throws for one
+ * still in flight, so the callback form waits, with a timeout.
  */
 function resolveImage(
   page: any,
@@ -296,18 +235,10 @@ function resolveImage(
 }
 
 /**
- * Pages whose images pdf.js gave up on, collected from the only signal it gives.
- *
- * When an image cannot be decoded — JPEG 2000 is the common case, and 4 of 88
- * real documents here contain one — pdf.js drops the paint operation entirely,
- * so the operator list shows no trace and nothing downstream can tell the
- * picture apart from a page that never had one. It does log a warning, so the
- * warning is listened to.
- *
- * Patched once at module load rather than around each call: two reads sharing
- * an isolate would otherwise restore each other's patch and leak it. The sink
- * is swapped per read, so concurrent reads at worst leave one of them detecting
- * nothing — under-reporting, never attributing a page to the wrong document.
+ * Pages whose images pdf.js gave up on (JPEG 2000 commonly). pdf.js drops the
+ * paint operation and only logs a warning, so the warning is listened to.
+ * Patched once at module load; the sink is swapped per read, so concurrent
+ * reads can only under-report.
  */
 let undecodableSink: Set<number> | null = null;
 const originalWarn = console.warn;
@@ -329,57 +260,24 @@ type PdfImage = {
 };
 
 /**
- * Read a PDF page by page: text, and the pictures the text cannot describe.
- *
- * Both are reported per page rather than per document, because the dangerous
- * case is not the fully scanned file — it is the ordinary rider whose prose
- * extracts fine and whose stage plan is a picture. Whole-document detection
- * calls that a success and silently omits the one page the crew most needs.
- *
- * Crucially the two are independent. Deciding "there is a diagram here"
- * from "this page yielded no text" only ever finds diagrams that are alone on
- * their page; a floor plan sitting under two paragraphs would extract as a
- * clean read with the picture never mentioned. So pages are searched for
- * images whether or not they gave up text.
- *
- * unpdf is imported here rather than at module load so that reading a note or
- * an email never pays for a PDF parser it does not use.
+ * Read a PDF page by page: text, and the pictures the text cannot describe,
+ * reported per page so a stage plan on an otherwise readable rider is not
+ * missed. Images are searched whether or not a page gave text. unpdf is
+ * imported lazily.
  */
 /**
- * Where things are in a document, so pages can be chosen rather than walked.
- *
- * Reading a long contract from page 1 to find one clause spends a call and a
- * chunk of context per few pages. The information needed to go straight there
- * is nearly free: the page loop already reads text, and a map keeps almost none
- * of it — a character count, an apparent heading, and whether the page is a
- * picture.
- *
- * Headings are guessed from font size, which is the only structural signal
- * available without a layout model: an item set larger than the page's median
- * is a candidate. That alone picks the letterhead, because a running header is
- * also set large, so anything repeating across most pages is dropped — the same
- * reasoning that excludes a repeated logo from the images.
- *
- * A scan cannot be mapped. There is no text to summarise, so every page comes
- * back as a picture and the caller is told plainly rather than handed a list of
- * empty rows.
+ * Where things are in a document, so pages can be chosen rather than walked: a
+ * character count, an apparent heading and whether the page is a picture.
+ * Headings are guessed from font size; anything repeating across most pages is
+ * dropped as letterhead. A scan cannot be mapped, and the caller is told so.
  */
 /**
- * Compare running headers by shape, not by their text.
- *
- * "(page 1 / 7)" and "(page 2 / 7)" are the same furniture wearing different
- * numbers, and counting them literally makes each one unique, so the repetition
- * filter never sees them. Folding digits together is what makes a page counter
- * recognisable as boilerplate.
+ * Compare running headers by shape: digits folded, so "(page 1 / 7)" and "(page
+ * 2 / 7)" count as one.
  */
 /**
- * A heading is noticeably larger than the text around it, not marginally.
- *
- * Bold body copy sits a point above the median and would otherwise win on a
- * page with no real heading, offering a sentence fragment as the title. At this
- * ratio the section headings of a measured rider (13-14pt against an 11pt
- * median) qualify and emphasised prose at 12pt does not, so a cover page
- * honestly reports no heading instead of inventing one.
+ * A heading is noticeably larger than the median, so bold body copy does not
+ * win on a page with no real heading.
  */
 const HEADING_SIZE_RATIO = 1.15;
 
@@ -425,10 +323,8 @@ export async function extractPdfMap(bytes: Uint8Array) {
         i.text.length >= 3 && i.text.length <= 80,
     );
 
-    // Count every large item, not only the few in contention for the heading.
-    // A running header loses to the section titles on a busy page, so counting
-    // just the top few means it is seen on too few pages to look repetitive —
-    // which is how a letterhead ended up as page one's heading.
+    // Count every large item, or a running header that loses to section titles
+    // never looks repetitive.
     for (const text of new Set(large.map((c) => boilerplateKey(c.text)))) {
       appearances.set(text, (appearances.get(text) ?? 0) + 1);
     }
@@ -474,10 +370,8 @@ export async function extractPdfContent(
 ) {
   const { getDocumentProxy } = await import("unpdf");
   const { OPS } = await import("unpdf/pdfjs");
-  // pdf.js transfers the buffer to its worker, which detaches it — the
-  // caller's array is unusable afterwards, and a second read of the same bytes
-  // throws DataCloneError. Reading a document in page ranges means exactly
-  // that second read, so the copy is what makes ranges possible at all.
+  // pdf.js transfers the buffer to its worker and detaches it, so reading in
+  // page ranges needs a copy.
   const pdf = await getDocumentProxy(new Uint8Array(bytes));
 
   const first = Math.min(Math.max(1, Math.trunc(fromPage)), pdf.numPages);
@@ -533,11 +427,8 @@ export async function extractPdfContent(
       chars += text.length;
     }
 
-    // Building the operator list decodes this page's images, so it is skipped
-    // entirely once enough have been collected — that is the expensive half of
-    // the loop on a long document. The price is that later pages are not
-    // searched at all, which must be reported rather than left to look like a
-    // document with no further diagrams in it.
+    // Building the operator list decodes images, so it is skipped once enough
+    // are collected; later pages are then reported as not searched.
     if (images.length < imageBudget) {
       searched = n;
       const ops = await page.getOperatorList();
@@ -588,10 +479,7 @@ export async function extractPdfContent(
     page.cleanup();
 
     // A call ends when either budget is spent, and the caller resumes from the
-    // next page. Stopping only on the text budget was the subtler mistake: on
-    // a scan the text budget is never touched, so the loop ran to the end,
-    // declared the file finished, and left every page past the image cap
-    // permanently unreachable — a page range that could not reach them.
+    // next page; on a scan only the image budget is ever spent.
     if (chars >= MAX_TEXT_CHARS || images.length >= imageBudget) break;
   }
   } finally {
@@ -621,27 +509,17 @@ export async function extractPdfContent(
     // Whether the caller named a window. Someone who asked for pages 12-15 has
     // already made the judgement the large-file advice exists to prompt.
     targeted: window !== undefined,
-    // What to ask for to carry on — withheld for an image-only document too
-    // large to finish, where the note declines the walk. Leaving a page number
-    // here while the prose says "do not page through it" is the same
-    // contradiction in machine-readable form, and a caller following fields
-    // rather than sentences would walk anyway. Targeted pages are still
-    // available through from_page and page_count.
+    // Withheld for an image-only document too large to finish, so fields and
+    // prose agree; targeted pages stay available.
     next_from_page: read < pdf.numPages && !unwalkable ? read + 1 : null,
     truncated: read < pdf.numPages || chars > MAX_TEXT_CHARS,
   };
 }
 
 /**
- * Say, in words, what of this file did not make it into the answer.
- *
- * A PDF with pages and no text anywhere is a scan, and an empty string offered
- * as its contents reads as an empty file. But the gaps are several different
- * things and flattening them into one sentence leaves a reader unsure whether
- * they saw the stage plan: a page whose picture is attached, a page whose
- * picture could not be recovered, a page of prose that also carries a diagram,
- * and pages nothing ever looked at. The last is the easiest to misread as
- * "there were no more diagrams".
+ * Say what of this file did not make it into the answer: a picture attached,
+ * one that could not be recovered, prose that also carries a diagram, and pages
+ * never looked at.
  */
 export function describeGaps(extracted: {
   text: string;
@@ -663,11 +541,8 @@ export function describeGaps(extracted: {
   const list = (pages: number[]) =>
     `${pages.length === 1 ? "Page" : "Pages"} ${pages.join(", ")}`;
 
-  // "Could not be recovered" must mean tried and failed. A page past the point
-  // where the image search stopped was never attempted, and saying recovery
-  // failed there is both false and the more reassuring of the two readings —
-  // it implies someone looked. Those pages belong to the "not searched"
-  // sentence alone.
+  // "Could not be recovered" means tried and failed; a page past where the
+  // search stopped was never tried.
   const blind = extracted.pages_without_text.filter(
     (p) => !shown.has(p) && p <= extracted.pages_searched_for_images,
   );
@@ -726,11 +601,8 @@ export function describeGaps(extracted: {
         `It is there in the file — this is a failure to read it, not an ` +
         `absence, so do not conclude the page is blank.`
       : null,
-    // A document too large to walk gets told what it is, not where to go next.
-    // Inviting a walk that cannot finish is worse than declining it: the caller
-    // discovers the ceiling thirty calls in, having spent the context getting
-    // there. Targeted pages stay available, because that is the request worth
-    // serving — nobody needs a hundred pages, they need the clause on page 40.
+    // A document too large to walk is told what it is; targeted pages stay
+    // available.
     bigScan
       ? `This is a ${extracted.pages_total}-page document of page images. ` +
         `Reading all of it would be roughly ${
@@ -760,42 +632,24 @@ export function describeGaps(extracted: {
 }
 
 /**
- * Read one attachment's contents.
- *
- * The message is fetched first, and not as a formality. Gmail's attachmentId
- * is per-fetch, so the only way to get one that works is to take it from the
- * fetch about to be used; a caller quotes back a MIME position instead, which
- * is resolved here. The same fetch supplies the filename and declared type,
- * which the attachment endpoint does not return, and the size, so an oversized
- * file is refused before its bytes are moved.
- *
- * Resolving through the message's own tree is also what keeps an attachment
- * from being read out of a message it does not belong to — a property of the
- * lookup rather than a check bolted on beside it.
+ * Read one attachment's contents. The message is fetched first: Gmail's
+ * attachmentId is per fetch, so the stable MIME position is resolved through
+ * the message's own tree, which also keeps an attachment from being read out of
+ * another message. That fetch supplies name, type and size, so an oversized
+ * file is refused before its bytes move.
  */
 /**
- * Resolve an attachment and fetch its bytes, or report that it is too large.
- *
- * Shared by reading and mapping, because both need the same three things: a
- * live Gmail id resolved from the stable MIME position, the filename and type
- * that the attachment endpoint does not return, and the size — so an oversized
- * file is refused before its bytes are moved rather than after.
+ * Resolve an attachment and fetch its bytes, or report it too large. Shared by
+ * reading and mapping.
  */
 /**
- * Explain an attachment we will not read, in terms the sender could act on.
- *
- * "Not supported yet" is true of everything and useful about nothing. A legacy
- * .doc will not become readable by waiting — the old binary Word format needs a
- * parser that does not exist in this runtime — so the honest answer names the
- * file and suggests what to ask for instead. A format that is merely not built
- * yet says that, which is a different sentence and a different expectation.
+ * Explain an attachment we will not read, in terms the sender could act on: a
+ * legacy .doc cannot be parsed here, so the answer says what to ask for
+ * instead.
  */
 /**
- * What Claude can actually look at. Anything else is declined by name.
- *
- * HEIC in particular is worth naming: an iPhone sends it by default, so it is
- * the most likely image to arrive and the one a generic "unsupported" would
- * explain worst.
+ * What Claude can look at; anything else is declined by name. HEIC is named
+ * because iPhones send it by default.
  */
 const DOCX_TYPE =
   "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
@@ -819,22 +673,15 @@ const VIEWABLE_IMAGE_TYPES = new Set([
 ]);
 
 /**
- * An image attachment is passed through untouched, so the ceiling is transport
- * rather than pixels: it is carried base64-encoded, which adds a third, and
- * clients reject an oversized payload outright. Nothing here can shrink a photo
- * — that needs a decoder this deliberately does not have — so the honest move
- * at the limit is to refuse and say how big it was.
+ * Images pass through untouched, so the ceiling is transport: base64 adds a
+ * third, and clients reject oversized payloads.
  */
 const MAX_IMAGE_BYTES_FOR_CHAT = 3_500_000;
 const MAX_IMAGE_EDGE_FOR_CHAT = 8000;
 
 /**
- * Read width and height from the header, without decoding the image.
- *
- * Costs microseconds and needs no decoder, which is the point: a decoder for
- * hostile input is exactly what this component should not be running. Returns
- * null when the bytes are not a format we recognise, which is a fact worth
- * reporting rather than guessing past.
+ * Width and height from the header, without decoding: no decoder runs on
+ * hostile input. Null for an unknown format.
  */
 export function imageSize(bytes: Uint8Array): { width: number; height: number } | null {
   if (bytes.length < 24) return null;
@@ -895,13 +742,7 @@ export function imageSize(bytes: Uint8Array): { width: number; height: number } 
   return null;
 }
 
-/**
- * Hand an image attachment over as something to look at.
- *
- * Nothing is decoded or re-encoded: the bytes go through as they arrived, which
- * is both cheaper and safer than the PDF path, where pdf.js gives back raw
- * pixels that have to be encoded before they can travel.
- */
+/** Hand an image over to look at, bytes unchanged. */
 export function imageResult(
   meta: { filename: string; mime_type: string; size: number | null; sent_as?: string },
   bytes: Uint8Array,
@@ -985,9 +826,8 @@ export function unsupportedNote(mimeType: string, filename: string): string {
 }
 
 /**
- * How bytes arrive. Everything below this line works on the result and has no
- * idea where it came from, which is what lets one PDF/image/.docx path serve
- * both a mail message and a OneNote page. See issue #70.
+ * How bytes arrive; everything below works on the result, so one path serves
+ * mail and OneNote alike.
  */
 export type AttachmentLoader = () => Promise<
   | { oversized: true; meta: AttachmentMeta }
@@ -995,12 +835,8 @@ export type AttachmentLoader = () => Promise<
 >;
 
 /**
- * The Gmail loader: the only part of this file that knows about messages.
- *
- * The ids are validated here, when the loader is built, rather than inside the
- * closure. A malformed id is a caller mistake and should be reported before any
- * other argument is looked at, which is where it was reported before the loader
- * became a parameter.
+ * The Gmail loader. Ids are validated when it is built, so a malformed id is
+ * reported first.
  */
 export function gmailLoader(
   token: string,
@@ -1047,12 +883,8 @@ export function gmailLoader(
 }
 
 /**
- * What is known about a file before it is read, whatever it came from.
- *
- * Written out rather than derived from the Gmail entry it used to be, because a
- * page resource has no Gmail id and `size` is genuinely unknown until the bytes
- * arrive: OneNote offers no size ahead of the fetch at all. Gmail's own entries
- * satisfy this structurally and carry their extra field along untouched.
+ * What is known about a file before it is read, whatever it came from. `size`
+ * may be unknown until the bytes arrive: OneNote states none.
  */
 export type AttachmentMeta = {
   id: string;
@@ -1064,9 +896,8 @@ export type AttachmentMeta = {
 };
 
 /**
- * Labels that say nothing about what a file is. Outlook for Android, among
- * others, sends every attachment as application/octet-stream, and a reader
- * that trusts the label turns away a perfectly good PDF.
+ * Labels that say nothing about what a file is: Outlook for Android sends every
+ * attachment as application/octet-stream.
  */
 const GENERIC_TYPES = new Set([
   "",
@@ -1090,9 +921,8 @@ const BY_EXTENSION: Record<string, string> = {
 };
 
 /**
- * What a file is, from its own bytes. The first bytes of a PDF and of each
- * image format are fixed, and an Office file is a ZIP whose central directory
- * names its main part in plain text. Null when nothing matches.
+ * What a file is, from its own bytes: PDF and image signatures are fixed, and
+ * an Office ZIP names its main part. Null when nothing matches.
  */
 export function sniffType(bytes: Uint8Array): string | null {
   const head = String.fromCharCode(...bytes.subarray(0, 12));
@@ -1111,9 +941,8 @@ export function sniffType(bytes: Uint8Array): string | null {
 }
 
 /**
- * Replace a generic label with what the file really is: by its bytes first,
- * then by its extension. A specific label is left alone. The label the sender
- * gave is kept in `sent_as`, so the answer can say it was overridden.
+ * Replace a generic label with what the file is, by bytes then extension; a
+ * specific label is kept. The sender's label stays in `sent_as`.
  */
 export function realType<T extends AttachmentMeta>(meta: T, bytes: Uint8Array | null): T {
   if (!GENERIC_TYPES.has(meta.mime_type.trim().toLowerCase())) return meta;
@@ -1136,9 +965,7 @@ function tooLargeResult(meta: AttachmentMeta) {
     filename: meta.filename,
     mime_type: meta.mime_type,
     ...(meta.sent_as ? { sent_as: meta.sent_as } : {}),
-    // Null, not 0. A size nobody measured must not arrive as a number: the
-    // renderer shows no size line at all rather than "0 B" beside a note
-    // saying the file is at least the limit. See issue #70.
+    // Null, not 0: a size nobody measured must not arrive as a number.
     size: meta.size,
     kind: "too_large" as const,
     text: "",
@@ -1157,19 +984,12 @@ function tooLargeResult(meta: AttachmentMeta) {
 }
 
 /**
- * Map an attachment: what is on each page, without reading any of it.
- *
- * The answer to "what does it say about cancellation" should not be a walk from
- * page one. This costs one text pass and returns a few hundred bytes, so a
- * caller can name the pages worth reading and then read only those.
+ * Map an attachment: what is on each page, for one text pass and a few hundred
+ * bytes, so only the pages worth reading are read.
  */
 export async function mapAttachment(
   load: AttachmentLoader,
-  /**
-   * The read tool to point at. Passed in rather than hardcoded: the map is
-   * source-neutral, and naming the mail tool while mapping a page attachment
-   * sends the model to a tool that cannot open it. See issue #70.
-   */
+  /** The read tool to point at: the map is source-neutral. */
   readTool: string,
 ) {
   const loaded = await loadTyped(load);
@@ -1462,10 +1282,8 @@ const positive = (value: unknown, name: string): number | null => {
 };
 
 /**
- * One picture from a PDF page, found exactly as extractPdfContent numbers it:
- * letterhead and furniture skipped, pictures that do not decode not counted.
- * Two rules here would let "image 2" mean one picture in chat and another on
- * the page.
+ * One picture from a PDF page, numbered exactly as extractPdfContent numbers
+ * it, so "image 2" means the same picture in chat and on the page.
  */
 export async function extractPdfImage(
   bytes: Uint8Array,
@@ -1545,9 +1363,7 @@ export async function extractPdfImage(
 
 /**
  * Fetch one picture for a new page: an image file as it arrived, or one picture
- * out of a PDF. Read-only, like every other loader here; the page is written
- * by a different operation, on a different token.
- * See docs/decisions/0012-images-on-a-new-page.md.
+ * out of a PDF. Read-only; the page is written by another operation. See 0012.
  */
 export async function loadPageImage(
   load: AttachmentLoader,
@@ -1621,13 +1437,9 @@ export async function loadPageImage(
 // ------------------------------------------------------------ word documents
 
 /**
- * Find one file inside a ZIP and inflate it.
- *
- * A .docx is a ZIP of XML, and the runtime already has what this needs:
- * DecompressionStream("deflate-raw") is the same web standard the PNG encoder
- * uses in the other direction. That is why no dependency appears here — a ZIP
- * reader is a central-directory walk, and a library pulled in for this would be
- * one more thing parsing hostile input beside the OAuth secrets.
+ * Find one file inside a ZIP and inflate it with
+ * DecompressionStream("deflate-raw"): a central-directory walk, so no library
+ * parses hostile input here.
  */
 async function unzipEntry(
   bytes: Uint8Array,
@@ -1692,21 +1504,13 @@ async function unzipEntry(
 }
 
 /**
- * Turn word/document.xml into readable text.
- *
- * Paragraphs are the only structure worth trusting. Heading styles are not:
- * measured against eight real documents, one used Word's own names, one used
- * custom ones, and the rest carried no style at all on text that plainly reads
- * as a heading. So nothing here claims to know where the sections are, because
- * that would be a guess wearing the clothes of structure.
+ * Turn word/document.xml into text. Paragraphs are the only structure worth
+ * trusting: heading styles vary too much to claim where sections are.
  */
 export function docxToText(xml: string): string {
   const paragraphs = [...xml.matchAll(/<w:p[ >][\s\S]*?<\/w:p>/g)].map((m) => m[0]);
   const lines = paragraphs.map((paragraph) =>
-    // <w:t> exactly, not "any tag starting with w:t". The loose form also
-    // matches <w:tbl>, <w:tblPr>, <w:tc> and <w:tr>, so a document containing a
-    // table returned its own markup as prose — invisible until a file with a
-    // table was tried, since ordinary paragraphs have none of those.
+    // <w:t> exactly: the loose form also matches <w:tbl>, <w:tc> and <w:tr>.
     [...paragraph.matchAll(/<w:t(?:\s[^>]*)?>([\s\S]*?)<\/w:t>/g)]
       .map((m) => m[1])
       .join("")
@@ -1728,13 +1532,8 @@ export function docxToText(xml: string): string {
 }
 
 /**
- * Read a Word document, in parts only when it is too long for one answer.
- *
- * A .docx has no pages — pagination is what Word does when rendering, not
- * something the file records — so nothing here invents them. Measured against
- * eight real documents, seven fitted in a single answer, so parts are the
- * exception rather than the shape of the feature. The response says its unit is
- * a part, because reusing from_page silently would be its own small lie.
+ * Read a Word document, in parts only when it is too long for one answer. A
+ * .docx has no pages, so none are invented.
  */
 export async function extractDocxContent(bytes: Uint8Array, fromPart = 1) {
   const xml = await unzipEntry(bytes, "word/document.xml");
@@ -1752,7 +1551,6 @@ export async function extractDocxContent(bytes: Uint8Array, fromPart = 1) {
     next_from_page: part < parts ? part + 1 : null,
   };
 }
-
 
 // ------------------------------------------------------------ excel workbooks
 
