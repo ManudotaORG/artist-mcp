@@ -1,4 +1,5 @@
 import { hash, json, newSecret, oauthError } from '@/lib/oauth';
+import { redirectHostAllowed } from '@/lib/oauth-redirects';
 import { supabaseAdmin } from '@/lib/supabase/admin';
 
 /**
@@ -22,24 +23,6 @@ type RegistrationRequest = {
   token_endpoint_auth_method?: unknown;
 };
 
-/**
- * A redirect target must be a real absolute URL, and https unless it is
- * loopback. http://localhost is how a desktop client receives its code and is
- * safe because it never leaves the machine; http anywhere else puts an
- * authorization code on the open network.
- */
-const usableRedirect = (value: unknown): value is string => {
-  if (typeof value !== 'string') return false;
-  let url: URL;
-  try {
-    url = new URL(value);
-  } catch {
-    return false;
-  }
-  if (url.protocol === 'https:') return true;
-  return url.protocol === 'http:' && (url.hostname === 'localhost' || url.hostname === '127.0.0.1');
-};
-
 export const POST = async (request: Request): Promise<Response> => {
   let body: RegistrationRequest;
   try {
@@ -52,10 +35,12 @@ export const POST = async (request: Request): Promise<Response> => {
   if (uris.length === 0) {
     return oauthError('invalid_redirect_uri', 'At least one redirect_uri is required.');
   }
-  if (!uris.every(usableRedirect)) {
+  // The host is what the consent screen's trust rests on, not the name the
+  // registrant chose: see lib/oauth-redirects.ts.
+  if (!uris.every((uri) => redirectHostAllowed(uri))) {
     return oauthError(
       'invalid_redirect_uri',
-      'Every redirect_uri must be an absolute https URL, or http on loopback.',
+      'Every redirect_uri must be https on a host this server serves, or http on loopback.',
     );
   }
 

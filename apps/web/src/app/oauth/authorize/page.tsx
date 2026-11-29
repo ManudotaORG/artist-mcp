@@ -1,5 +1,6 @@
 import { Typography } from '@/components/ui/Typography';
 import { SCOPE, redirectAllowed } from '@/lib/oauth';
+import { redirectHostAllowed, redirectHostOf } from '@/lib/oauth-redirects';
 import { supabaseServer } from '@/lib/supabase/server';
 import { approve } from './actions';
 import { SignInToAuthorize } from './sign-in';
@@ -71,6 +72,18 @@ const AuthorizePage = async ({ searchParams }: { searchParams: Promise<Params> }
     );
   }
 
+  // Registered before redirects were limited to the hosts this server serves,
+  // or registered while the list was different: either way not somewhere a
+  // grant to this person's mail may go, and not somewhere to send them.
+  if (!redirectHostAllowed(redirectUri)) {
+    return (
+      <Refusal
+        title="APPLICATION NOT RECOGNISED"
+        detail={`This application would send your access to ${redirectHostOf(redirectUri)}, which is not one this server connects to.`}
+      />
+    );
+  }
+
   // From here the client is verified, so failures can be reported to it.
   const back = (error: string, description: string) => {
     const target = new URL(redirectUri);
@@ -122,6 +135,14 @@ const AuthorizePage = async ({ searchParams }: { searchParams: Promise<Params> }
 
       <Typography className="mt-4">
         {name} is asking to read your notes, mail and calendar through artist-mcp.
+      </Typography>
+
+      {/*
+        The name is whatever the registrant typed; the host is what the grant
+        actually goes to, so it is what a person can check.
+      */}
+      <Typography variant="small" className="mt-3">
+        ACCESS WILL BE SENT TO {redirectHostOf(redirectUri).toUpperCase()}
       </Typography>
 
       {/*

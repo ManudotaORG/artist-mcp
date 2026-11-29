@@ -2,6 +2,7 @@
 
 import { redirect } from 'next/navigation';
 import { CODE_TTL_MS, SCOPE, hash, newSecret, redirectAllowed } from '@/lib/oauth';
+import { redirectHostAllowed } from '@/lib/oauth-redirects';
 import { getSiteUrl } from '@/lib/siteUrl';
 import { supabaseServer } from '@/lib/supabase/server';
 import { supabaseAdmin } from '@/lib/supabase/admin';
@@ -60,11 +61,20 @@ export const approve = async (formData: FormData): Promise<void> => {
     .eq('client_id', clientId)
     .maybeSingle();
 
-  if (!client || !redirectAllowed(client.redirect_uris as string[], redirectUri)) {
+  if (
+    !client ||
+    !redirectAllowed(client.redirect_uris as string[], redirectUri) ||
+    !redirectHostAllowed(redirectUri)
+  ) {
     // Never redirect to an unverified target, even to report a failure: that is
     // the open redirect this check exists to prevent.
     redirect('/oauth/authorize?error=invalid_client');
   }
+
+  // The page refuses a missing challenge; a posted form need not have come
+  // from the page. An empty challenge could never verify, so this changes no
+  // outcome today — it keeps the promise above true.
+  if (!challenge) redirect('/oauth/authorize?error=invalid_request');
 
   const code = newSecret('code');
   const { error } = await db.from('oauth_codes').insert({
