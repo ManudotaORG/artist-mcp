@@ -1,6 +1,5 @@
 import {
   SCOPE,
-  legacyAccepted,
   legacyHash,
   TOKEN_TTL_MS,
   hash,
@@ -101,17 +100,13 @@ export const POST = async (request: Request): Promise<Response> => {
       return oauthError('invalid_request', 'code and code_verifier are required.');
     }
 
-    // A code issued before credentials were HMAC'd is matched by its legacy
-    // hash until the cutoff; codes live five minutes, so this matters only at
-    // deploy time.
-    const redeem = (codeHash: string) =>
-      db.rpc('redeem_oauth_code', { p_code_hash: codeHash, p_client_id: clientId });
-    let codeHash = hash(code);
-    let { data, error } = await redeem(codeHash);
-    if (!error && !(Array.isArray(data) ? data[0] : data) && legacyAccepted()) {
-      codeHash = legacyHash(code);
-      ({ data, error } = await redeem(codeHash));
-    }
+    // Matched by its HMAC only: a code lives five minutes, so a legacy-hashed
+    // row can only be one written with the service role.
+    const codeHash = hash(code);
+    const { data, error } = await db.rpc('redeem_oauth_code', {
+      p_code_hash: codeHash,
+      p_client_id: clientId,
+    });
     if (error) return failed('redeem the code', error);
 
     const row = Array.isArray(data) ? data[0] : data;
@@ -160,13 +155,9 @@ export const POST = async (request: Request): Promise<Response> => {
         p_new_refresh_hash: hash(refreshToken),
         p_access_expires_at: new Date(Date.now() + TOKEN_TTL_MS).toISOString(),
       });
-    let rotated = await rotate(hash(presented));
-    // A refresh token issued before credentials were HMAC'd, until the cutoff:
-    // rotating it issues HMAC'd tokens, which is the conversion.
-    const firstOutcome = Array.isArray(rotated.data) ? rotated.data[0]?.outcome : undefined;
-    if (!rotated.error && firstOutcome === 'invalid' && legacyAccepted()) {
-      rotated = await rotate(legacyHash(presented));
-    }
+    // Matched by its HMAC only. The grants stored as a bare sha256 before 0024
+    // were revoked on 2026-11-29, so a row in that form can only be forged.
+    const rotated = await rotate(hash(presented));
 
     if (rotated.error) return failed('refresh the token', rotated.error);
     const row = (Array.isArray(rotated.data) ? rotated.data[0] : rotated.data) as

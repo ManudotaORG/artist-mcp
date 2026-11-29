@@ -1,6 +1,6 @@
 import 'server-only';
 
-import { hash, legacyAccepted, legacyHash } from '@/lib/oauth';
+import { hash } from '@/lib/oauth';
 import { supabaseAdmin } from '@/lib/supabase/admin';
 
 /** Who a hosted request is acting for: the user its OAuth access token resolves to. */
@@ -30,14 +30,8 @@ export const userForRequest = async (request: Request): Promise<string | null> =
   const found = await db.rpc('resolve_oauth_token', { p_token_hash: stored });
   // A failure to reach the database is not an authenticated request.
   if (found.error) return null;
-  if (found.data) return found.data as string;
-
-  // A token issued before credentials were HMAC'd, until the cutoff: matched by
-  // its old hash and rehashed in place, so the next request finds it directly.
-  if (!legacyAccepted()) return null;
-  const legacy = legacyHash(token);
-  const old = await db.rpc('resolve_oauth_token', { p_token_hash: legacy });
-  if (old.error || !old.data) return null;
-  await db.from('oauth_tokens').update({ token_hash: stored }).eq('token_hash', legacy);
-  return old.data as string;
+  // Matched by its HMAC only. Tokens stored as a bare sha256 before 0024 had
+  // all expired (they last an hour), so a row in that form can only be one
+  // written with the service role, and it authenticates nobody.
+  return (found.data as string | null) ?? null;
 };
