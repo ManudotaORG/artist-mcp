@@ -1,12 +1,6 @@
 /**
- * Deriving a workflow registry from a directory of Markdown.
- *
- * This is shared on purpose. The ids and kinds are inferred from where a file
- * sits (`roles/` → role, filename → slug), and that inference runs in two
- * places: the build script that writes the bundled `registry.json`, and the
- * runtime that reads a user's own directory. Two copies of the rule would drift,
- * and the drift would be silent — the same file would get one id when bundled
- * and a different one when read locally, so a user's edit would shadow nothing.
+ * Deriving a workflow registry from a directory of Markdown. Shared by the
+ * build script and the runtime, so a file gets the same id bundled and local.
  */
 
 import { createHash } from 'node:crypto';
@@ -30,28 +24,17 @@ type AgentRegistry = {
 };
 
 /**
- * The container Markdown lives in, hidden or visible.
- *
- * `.artist/` is right inside a repository, where it sits beside `AGENTS.md` as
- * tool configuration and the policies refer to `.artist/local/`. It is wrong for
- * a standalone directory the user keeps their own playbooks in and opens in a
- * file browser: the folder they were told to edit appears to be empty, because
- * a leading dot hides it. So a local pack may use either, and the editable
- * install creates the visible one when starting a fresh directory.
- *
- * Exactly one container level, and only these two names — the strictness that
- * stops a loose or misfiled playbook being silently reclassified still holds.
+ * The container Markdown lives in: `.artist/` in a repository, or the visible
+ * `artist/` in a directory the user browses. Exactly one container level, and
+ * only these two names.
  */
 const PACK_SUBDIRECTORY = '.artist';
 const VISIBLE_PACK_SUBDIRECTORY = 'artist';
 const PACK_SUBDIRECTORIES = [PACK_SUBDIRECTORY, VISIBLE_PACK_SUBDIRECTORY];
 
 /**
- * Resolve `file` against `root` and refuse anything that escapes it.
- *
- * Registry paths are data — bundled they come from a file in the package,
- * locally they come from a directory the user controls — so a `../` in one must
- * not be able to read arbitrary paths off the disk.
+ * Resolve `file` within `root` and refuse anything that escapes it: registry
+ * paths are data.
  */
 const resolveWithin = (root: string, file: string): string => {
   const path = resolve(root, file);
@@ -95,9 +78,8 @@ const directoryExists = async (path: string): Promise<boolean> => {
 };
 
 /**
- * Which container a pack uses. Both present is an error rather than a
- * preference: the two would merge silently, and a playbook the user thought they
- * had replaced would sit in the copy that lost.
+ * Which container a pack uses. Both present is an error: the two would merge
+ * silently.
  */
 const packSubdirectory = async (root: string): Promise<string> => {
   const present = [];
@@ -139,19 +121,9 @@ const KIND_DIRECTORIES: Record<string, AgentKind> = {
 };
 
 /**
- * Require the exact layout `.artist/<kind>/<name>.md`.
- *
- * This used to fall back to `policy` for anything that was not under `roles/` or
- * `project-types/`, which was harmless while the only inputs were three reviewed
- * directories in this repo. Once the directory belongs to the user it is a trap:
- * a playbook dropped into `.artist/` or into an invented subdirectory became a
- * policy, and policies other than intake are summarised rather than returned in
- * full — so the file loaded, `agents status` listed it, and the rules in it were
- * then largely ignored. That reads as the model disregarding the user's playbook
- * rather than as a misfiled file, which is the wrong thing to go looking for.
- *
- * Nesting is refused for the same reason: two files with one name in different
- * subdirectories would derive one id, and the loser would vanish silently.
+ * Require the exact layout `.artist/<kind>/<name>.md`. A misfiled playbook is
+ * refused, not read as a policy (which would load it as a summary), and nesting
+ * is refused because two files with one name would derive one id.
  */
 const kindOf = (file: string): AgentKind => {
   const segments = file.split('/');
@@ -166,11 +138,8 @@ const kindOf = (file: string): AgentKind => {
 };
 
 /**
- * Build one entry from a pack-relative path and its contents.
- *
- * `file` must already be pack-relative with forward slashes — the id depends on
- * it, so normalizing here rather than at each caller keeps the two callers from
- * disagreeing on Windows.
+ * Build one entry from a pack-relative path (forward slashes) and its contents;
+ * normalised here so callers agree on Windows.
  */
 const deriveEntry = (file: string, content: string): AgentRegistryEntry => {
   const kind = kindOf(file);
@@ -200,12 +169,9 @@ const deriveEntry = (file: string, content: string): AgentRegistryEntry => {
 
 type DeriveOptions = {
   /**
-   * Reject any single file larger than this.
-   *
-   * Playbook text is injected into a model's context — project types and the
-   * intake policy are returned in full, unasked — so an oversized file does not
-   * fail, it quietly consumes the context the actual notes needed. Bundled files
-   * are reviewed and need no ceiling; a directory the user edits does.
+   * Reject any single file larger than this: playbook text goes into the
+   * model's context. Bundled files need no ceiling; a directory the user edits
+   * does.
    */
   maxFileBytes?: number;
   /** Reject empty files rather than registering a playbook that says nothing. */

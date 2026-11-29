@@ -1,11 +1,7 @@
 /**
- * Which page in a section holds its tasks: the CL Aufgaben page.
- *
- * One rule, used by `list_notes` to name an update target, by `map_notes` in
- * tasks mode to choose what to read (0014), and by the hosted task view to
- * choose what to snapshot (0020). Exported so those cannot disagree about which
- * page is a project's task record — the same reason `pageTasks` is shared for
- * what a task on it is.
+ * Which page in a section holds its tasks: the CL Aufgaben page. Shared by
+ * `list_notes`, `map_notes` tasks mode and the hosted task view, so they cannot
+ * disagree.
  */
 import { sectionKey } from './notes.js';
 
@@ -13,12 +9,8 @@ import { sectionKey } from './notes.js';
 export const LEGACY_UPDATE_TARGET = 'cl aufgaben';
 
 /**
- * The templated shape is `CL Aufgaben — <project>`, and the live notebook names
- * them `CL Aufgaben — Montepulciano` and `CL Aufgaben — Melk BCW (Barocktage
- * 2027)`, so only the prefix up to the dash is fixed. A bare prefix match was
- * wrong: every `CL` page belongs to the tool, and `CL Aufgaben-Kategorien` in
- * `Projekt Kontext` is a reference page, which the prefix alone offered as the
- * place an update belongs.
+ * `CL Aufgaben — <project>`: only the prefix up to the dash is fixed. `CL
+ * Aufgaben-Kategorien` is a reference page, not a target.
  */
 export const isUpdateTarget = (title: string): boolean => {
   const key = sectionKey(title);
@@ -30,12 +22,8 @@ type SectionLike = { name: string; notebook: string | null };
 
 /**
  * Per section: its one CL Aufgaben page, or the fact that it has none or
- * several. None and several read nothing — picking one of two would report one
- * project's tasks as the whole of them — and both are returned so a caller can
- * say so rather than show an empty project.
- *
- * Pages are matched to sections by name and notebook, as the listing reports
- * them, and computed from every page listed, so a capped answer cannot hide one.
+ * several. None and several read nothing, since picking one of two would report
+ * part of a project's tasks as all of them.
  */
 export const pickTaskPages = <P extends PageLike, S extends SectionLike>(
   sections: readonly S[],

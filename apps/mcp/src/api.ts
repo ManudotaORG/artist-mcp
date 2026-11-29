@@ -1,11 +1,4 @@
-/**
- * Calling the provider APIs directly from this machine.
- *
- * Ported from the edge function, which held the credentials and made these
- * calls on the user's behalf. The logic is deliberately unchanged: the retry
- * shape, the error surfacing and the scope diagnosis below were each learned
- * from a specific failure, and a port is the wrong moment to second-guess them.
- */
+/** Calling the provider APIs directly from this machine. */
 
 import { DuplicateEventError, GraphError, ScopeError } from './client.js';
 import { paceOneNote } from './pace.js';
@@ -18,13 +11,8 @@ export const CALENDAR = 'https://www.googleapis.com/calendar/v3';
 const DELAYS = [400, 1200];
 
 /**
- * Throttling is not a server error and does not deserve the same patience.
- *
- * A 5xx either clears immediately or is not ours to wait out. A 429 is the
- * provider saying "later" about a request that is otherwise fine, and the old
- * ladder spent both its retries inside 1.6 seconds — comfortably inside a
- * OneNote throttling window, so every attempt was refused and the caller saw a
- * raw 429 for something that would have succeeded on its own shortly after.
+ * Throttling gets more patience than a 5xx: a 429 is the provider saying
+ * "later" about a request that is otherwise fine.
  */
 const THROTTLE_DELAYS = [1_000, 4_000, 10_000];
 
@@ -35,28 +23,16 @@ const GOOGLE_RATE_LIMIT = /"reason"\s*:\s*"(rateLimitExceeded|userRateLimitExcee
 const MAX_RETRY_AFTER_MS = 30_000;
 
 /**
- * Total time this may spend waiting out throttling before it gives up.
- *
- * Learned by getting it wrong: honouring Retry-After without a ceiling turned a
- * fast failure into fifty-odd seconds of waiting, against a hosted route with a
- * sixty-second limit. That is not patience, it is a function timeout, and the
- * caller gets nothing to act on instead of a sentence telling them to try
- * again shortly.
- *
- * Whoever is waiting is a person watching a chat client. Failing at eight
- * seconds with "busy, try again" respects that better than succeeding at
- * fifty, and a throttled account usually needs longer than either.
+ * Total time spent waiting out throttling before giving up. The hosted route
+ * dies at sixty seconds, so failing at eight with "busy, try again" beats
+ * succeeding at fifty.
  */
 const THROTTLE_BUDGET_MS = 8_000;
 
 /**
- * What a OneNote 429 means, said once for single reads and batches alike.
- *
- * OneNote allows 120 requests a minute and 400 an hour per app per user, and
- * sends no Retry-After, so the provider never says which limit was hit or for
- * how long. "Wait a moment" is right for the first and wrong by an hour for the
- * second; saying both is the only honest answer. Every failed request also
- * counts against the same limit, so this retries once, not three times.
+ * What a OneNote 429 means. OneNote allows 120 requests a minute and 400 an
+ * hour per app per user and sends no Retry-After, so both limits are named;
+ * every failed request counts too, so this retries once.
  * https://learn.microsoft.com/en-us/graph/throttling-limits
  */
 export const ONENOTE_THROTTLED =
@@ -67,38 +43,18 @@ export const ONENOTE_THROTTLED =
   'straight away.';
 const isOneNote = (url: string): boolean => url.includes('/me/onenote/');
 
-/**
- * Spread, so a fanout that was throttled together does not retry together.
- *
- * This is the part that made throttling self-sustaining: N parallel requests
- * are refused at the same moment, wait the same fixed interval, and arrive back
- * at the provider as the same burst. Full jitter turns one retrying herd into
- * arrivals scattered across the window.
- */
+/** Full jitter, so requests throttled together do not retry together. */
 const jittered = (ms: number): number => Math.round(ms / 2 + Math.random() * (ms / 2));
 
 /**
- * How many provider requests one tool call may have in flight at once.
- *
- * Jitter above spreads the *retries* of a herd; nothing spread the herd's
- * first arrival, and that is the burst the logs actually show — forty
- * `attempt=1 waited=0s` refusals landing in the same millisecond, because a
- * survey of a forty-page notebook opened forty Graph requests simultaneously.
- * Every one of them then had to win its own retry ladder against a provider
- * that was only busy because of them.
- *
- * Four is chosen to be boring rather than optimal: it is slow enough that
- * OneNote answers instead of refusing, and parallel enough that a survey is
- * still meaningfully faster than a loop. The number that matters is "not N".
+ * How many provider requests one tool call may have in flight at once: slow
+ * enough that OneNote answers, parallel enough to beat a loop.
  */
 export const FANOUT_LIMIT = 4;
 
 /**
- * `Promise.all(items.map(fn))` with a ceiling on how many run at once.
- *
- * Results stay in the order of `items`, and a rejection rejects the whole
- * call, so this is a drop-in for the `Promise.all` it replaces: callers that
- * already catch per item keep behaving exactly as they did.
+ * `Promise.all(items.map(fn))` with a ceiling. Results stay in order, and one
+ * rejection rejects the call.
  */
 export const mapWithConcurrency = async <T, R>(
   items: readonly T[],
@@ -121,12 +77,8 @@ export const mapWithConcurrency = async <T, R>(
 };
 
 /**
- * What the provider actually asked for, when it says.
- *
- * Both Microsoft and Google send Retry-After on a 429, in seconds or as an
- * HTTP date. Guessing when the answer is in the response is how the previous
- * ladder came to be too short: it was a reasonable guess, and the provider was
- * telling us the real number the whole time.
+ * What the provider asked for, when it says: Retry-After in seconds or as an
+ * HTTP date.
  */
 const retryAfterMs = (res: Response): number | undefined => {
   const header = res.headers.get('retry-after');
@@ -141,14 +93,8 @@ const retryAfterMs = (res: Response): number | undefined => {
 };
 
 /**
- * Which throttle this is, because they are not the same thing and the
- * difference is not ours to smooth over.
- *
- * Graph 20166 is per-user: this account has been read too quickly, which is
- * something the caller caused and can ease off on. 10007 is the service saying
- * it is busy, which has nothing to do with this account at all. Telling someone
- * their account is being rate limited when OneNote is simply busy sends them
- * looking for their own fault, and there is not one.
+ * Graph 20166 is per-user (this account was read too fast); 10007 is the
+ * service being busy. They get different messages.
  */
 const throttleKind = (detail: string): 'service' | 'account' =>
   /"code"\s*:\s*"?10007/.test(detail) || /server is too busy/i.test(detail)
@@ -163,12 +109,8 @@ const humanWait = (ms: number): string => {
 };
 
 /**
- * What a call needs from the grant, for the one failure that is not a fault.
- *
- * `capability` is phrased for the user, because it ends up in the message they
- * read. `optional` says whether the caller can still answer without it: reading
- * events is the product, so its absence is a reconnect prompt, while knowing
- * which calendars exist only makes an answer more honest about its own reach.
+ * What a call needs from the grant. `capability` is phrased for the user;
+ * `optional` says whether the caller can answer without it.
  */
 export type ScopeNeed = { capability: string; optional: boolean };
 
@@ -187,12 +129,9 @@ export const getWithRetry = async (
     const res = await fetch(url, { headers: { authorization: `Bearer ${token}` } });
     if (res.ok) return res;
 
-    // Google says "slow down" two ways: 429, and a 403 whose body names a rate
-    // limit. Only the 429 was retried, so a mail search rate-limited the other
-    // way failed at once and unlogged — found when the first watched digest's
-    // split searches "failed on Gmail's quota" and the hosted logs held nothing.
-    // A daily limit (`dailyLimitExceeded`, `quotaExceeded`) is not here: waiting
-    // seconds does not lift it. A 403 for a missing scope stays a refusal below.
+    // Google says "slow down" as a 429 or as a 403 naming a rate limit. A daily
+    // limit is not retried: waiting seconds does not lift it. A 403 for a
+    // missing scope stays a refusal below.
     const googleRateLimited =
       res.status === 403 &&
       !isOneNote(url) &&
@@ -201,16 +140,12 @@ export const getWithRetry = async (
     const limit = throttled ? (isOneNote(url) ? 1 : THROTTLE_DELAYS.length) : DELAYS.length;
     const retryable = res.status >= 500 || throttled;
 
-    // What the provider asked for, uncapped. The cap belongs to how long we are
-    // willing to sleep, not to what we are willing to repeat back — a provider
-    // asking for five minutes should be quoted as five minutes, not as thirty
-    // seconds because that is all we would have waited.
+    // Quoted uncapped: the cap is on how long we sleep, not on what we report.
     const requested = throttled ? retryAfterMs(res) : undefined;
     if (requested !== undefined) requestedWait = requested;
 
-    // Decided before the attempt count, because a provider asking for thirty
-    // seconds exhausts the budget on its first answer and there is nothing to
-    // be gained by asking again to be told the same thing.
+    // Before the attempt count: a request for longer than the budget is not
+    // worth repeating.
     const wait = throttled
       ? Math.min(
           requested ?? jittered(THROTTLE_DELAYS[Math.min(attempt, THROTTLE_DELAYS.length - 1)]),
@@ -219,10 +154,7 @@ export const getWithRetry = async (
       : DELAYS[Math.min(attempt, DELAYS.length - 1)];
     const affordable = !throttled || spentWaiting + wait <= THROTTLE_BUDGET_MS;
 
-    // Throttling is otherwise invisible: it is absorbed by the retry, or
-    // surfaced once as a failure with no record of how often it nearly
-    // happened. One line per event, on stderr — stdout is the protocol channel
-    // for a stdio server, and this is a diagnostic, not a result.
+    // One line per throttling event, on stderr: stdout is the protocol channel.
     if (throttled) {
       console.warn(
         `[artist-mcp] ${api} ${res.status} attempt=${attempt + 1} ` +
@@ -232,20 +164,12 @@ export const getWithRetry = async (
     }
 
     if (!retryable || attempt >= limit || !affordable) {
-      // Both APIs explain their 4xx in the body. Without it every failure looks
-      // the same and the only debugging tool left is guesswork — the 20266
-      // outage read as an auth problem until the body was surfaced.
+      // Both APIs explain their 4xx in the body.
       const detail = (await res.text().catch(() => '')).slice(0, 300);
 
-      // A refresh token carries the scopes it was granted with, and adding a
-      // scope later does not widen it. A connection made before Calendar
-      // existed here therefore authenticates fine and is refused per call, so
-      // this has to read as "reconnect", not as a broken integration.
-      //
-      // Which reconnect prompt, though, depends on what was missing. Telling
-      // someone whose calendar reading works perfectly that their "connection
-      // predates Google Calendar access" is false and alarming; what actually
-      // failed was the newer, narrower thing the call happened to need.
+      // A refresh token keeps the scopes it was granted with, so a connection
+      // made before a scope existed is refused per call: "reconnect", worded
+      // after what the call actually needed.
       if (res.status === 403 && /insufficient|ACCESS_TOKEN_SCOPE/i.test(detail)) {
         if (need) {
           throw new ScopeError(
@@ -264,10 +188,8 @@ export const getWithRetry = async (
         );
       }
 
-      // Throttling is the one failure that resolves by doing nothing, so it
-      // says so. Everything else here is a fault to report, not a wait to sit
-      // through, and conflating them sends people looking for a bug that is a
-      // busy provider.
+      // Throttling resolves by waiting, so it says so; everything else is a
+      // fault to report.
       if (throttled && isOneNote(url)) {
         throw new GraphError(`${ONENOTE_THROTTLED}${detail ? ` ${detail}` : ''}`, false);
       }
@@ -278,9 +200,7 @@ export const getWithRetry = async (
           kind === 'service'
             ? `${api} is busy and is refusing requests`
             : `${api} is rate limiting this account`;
-        // The provider's own number when it gave one. "Wait a moment" is fine
-        // for a few seconds and misleading for five minutes, and only the
-        // provider knows which this is.
+        // The provider's own number when it gave one.
         const advice =
           requestedWait === undefined
             ? 'Wait a moment and try again.'
@@ -298,37 +218,22 @@ export const getWithRetry = async (
 };
 
 /**
- * Paths are built by the callers from fixed literals, and any value that came
- * from outside is shape-checked and encoded before it reaches one. Nothing from
- * a caller is concatenated into a URL raw.
+ * Paths are built from fixed literals, and any outside value is shape-checked
+ * and encoded before it reaches one.
  */
 export const graphGet = (path: string, token: string): Promise<Response> =>
   getWithRetry(`${GRAPH}${path}`, token, 'Microsoft Graph');
 
 /**
- * Many Graph reads in few round trips.
- *
- * OneNote answers each read in roughly 3.5–4.5 seconds, measured against a real
- * account with no throttling at all. Walking 56 sections four at a time took
- * sixty seconds locally and timed out on hosted every time, while the same 56
- * listings sent as three `$batch` requests came back in seven to ten, with the
- * same 237 pages and no 429s. Graph runs a batch's requests together, so the
- * round trip, not the fanout, was the cost.
- *
- * `$batch` is a POST, and a POST that carries arbitrary methods would be a way
- * round every write boundary in this file. So this can express one thing: GET,
- * of OneNote paths, built by callers from fixed literals. Both are checked here
- * rather than trusted, and `test/operation-boundary` pins it.
- *
- * Failure is per request. A 429 or 5xx inside a batch is retried once, in a later
- * batch, after the wait the provider asked for and within the same throttle
- * budget as a single read; what still fails comes back as that item's error,
- * not as a success and not as a failure of its neighbours.
+ * Many Graph reads in few round trips: Graph runs a batch's requests together,
+ * so the round trip, not the fanout, is the cost. `$batch` is a POST, so this
+ * can express only GET, of OneNote paths, checked here
+ * (`test/operation-boundary`). A 429 or 5xx inside a batch is retried once in a
+ * later batch; what still fails is that item's error.
  */
 export const GRAPH_BATCH_SIZE = 20;
-// One at a time. OneNote allows five concurrent requests per app per user, and
-// the documentation does not say whether a batch of twenty counts as one or as
-// twenty. One batch still walks a 56-section account in about fifteen seconds.
+// One batch at a time: OneNote allows five concurrent requests per app per user
+// and does not say how a batch counts.
 const BATCH_CONCURRENCY = 1;
 const BATCHABLE = /^\/me\/onenote\/(sections|pages)\/[A-Za-z0-9!._~%-]+(\/[a-z]+)?(\?[^#\s]*)?$/;
 
@@ -459,23 +364,14 @@ export const calendarGet = (path: string, token: string, need?: ScopeNeed): Prom
   getWithRetry(`${CALENDAR}${path}`, token, 'Google Calendar', need);
 
 /**
- * Knowing which calendars exist is the one Google read this product can do
- * without. A connection made before `calendar.calendarlist.readonly` was asked
- * for still reads events perfectly, so its absence degrades the answer — "only
- * `primary` was searched" — rather than failing it.
+ * The one Google read the product can do without: a connection without
+ * `calendar.calendarlist.readonly` still reads events, and the answer says only
+ * `primary` was searched.
  */
 /**
- * The one write this package can perform.
- *
- * Deliberately not a general `post`. Every read helper above is a thin wrapper
- * because reads are interchangeable; this is not, and a `calendarPost(path)`
- * that any caller could aim anywhere would put the boundary back in the callers
- * where nothing checks it. The path is a literal built here, the method is
- * fixed, and creating an event is the only thing it can express.
- *
- * `test/operation-boundary` asserts that no other write-shaped helper exists.
- * Adding one is a boundary change, not a feature — see
- * docs/decisions/0001-opt-in-calendar-writes.md.
+ * Insert one event. Not a general `post`: the path is a literal built here and
+ * the method is fixed. `test/operation-boundary` asserts no other write-shaped
+ * helper exists; adding one is a boundary change (0001).
  */
 export const calendarInsertEvent = async (
   calendarId: string,
@@ -492,11 +388,8 @@ export const calendarInsertEvent = async (
     body: JSON.stringify(body),
   });
 
-  // Not retried, at all. Every read helper retries a 5xx because a repeated
-  // read is free; a repeated create can double-book, and a 5xx does not say
-  // whether the event was made. The client-set id makes a retry safe in
-  // principle — Google answers the second attempt with 409 — but deciding to
-  // retry belongs to the caller that knows the id was set, not to a helper.
+  // Never retried: a 5xx does not say whether the event was made, and only the
+  // caller knows a client id was set.
   if (res.ok) return res;
 
   const detail = (await res.text().catch(() => '')).slice(0, 300);
@@ -511,10 +404,8 @@ export const calendarInsertEvent = async (
     );
   }
 
-  // Google answers a duplicate client-set id with 409. That is the retry guard
-  // working — but what it means depends on whether the event is on the calendar
-  // or in its bin, and only the caller can find that out. Raised as its own
-  // type so the caller can say which.
+  // A duplicate client-set id: whether the event is on the calendar or in its
+  // bin is the caller's to find out.
   if (res.status === 409) {
     throw new DuplicateEventError(
       typeof body === 'object' && body !== null && 'id' in body
@@ -527,12 +418,8 @@ export const calendarInsertEvent = async (
 };
 
 /**
- * Remove one event, by id, from one calendar.
- *
- * As narrow as the insert helper and for the same reason: not a general
- * `calendarDelete(path)` that any caller could aim at anything. Whether this id
- * may be deleted at all is decided in `calendar.ts`, where the rule lives that
- * only an event this tool created can be removed.
+ * Remove one event by id. Whether it may be deleted is decided in
+ * `calendar.ts`.
  */
 export const calendarDeleteEvent = async (
   calendarId: string,
@@ -548,9 +435,7 @@ export const calendarDeleteEvent = async (
     headers: { authorization: `Bearer ${token}` },
   });
 
-  // 204 is success and 410 means it was already gone, which is the same outcome
-  // from the musician's side: the event is not in the calendar. Reporting the
-  // second as a failure invites a second attempt at something already done.
+  // 410 means it was already gone, the same outcome as 204 for the musician.
   if (res.ok || res.status === 410) return;
 
   const detail = (await res.text().catch(() => '')).slice(0, 300);
@@ -575,12 +460,9 @@ export const calendarDeleteEvent = async (
 };
 
 /**
- * Change one event in place. The only PATCH to Google, added by 0013.
- *
- * `If-Match` carries the etag the confirmation was made against, so an event
- * that changed after the preview is refused by Google (412) rather than
- * overwritten. Not retried, like every write here. sendUpdates=none: nobody is
- * emailed. See docs/decisions/0013-editing-any-calendar-event.md.
+ * Change one event in place, the only PATCH to Google. `If-Match` carries the
+ * confirmed etag, so a changed event is refused (412) rather than overwritten.
+ * Not retried; sendUpdates=none. See 0013.
  */
 export const calendarPatchEvent = async (
   calendarId: string,
@@ -628,25 +510,17 @@ export const CALENDAR_LIST_NEED: ScopeNeed = {
 };
 
 /**
- * Create one page in one OneNote section.
- *
- * As narrow as the calendar insert and for the same reason, though the reason
- * carries less weight here: `Notes.Create` cannot express an edit or a delete,
- * so unlike Google, Microsoft would refuse a misaimed write even if this helper
- * let one through. Kept narrow anyway, because a `graphPost(path)` reachable
- * from anywhere in the package would be a general write path the moment someone
- * widens the scope for an unrelated reason.
- *
- * See docs/decisions/0003-onenote-writes.md.
+ * Create one page in one OneNote section. `Notes.Create` would refuse a
+ * misaimed write anyway; kept narrow so no general write path exists if the
+ * scope is ever widened. See 0003.
  */
 export const onenoteCreatePage = async (
   sectionId: string,
   xhtml: string,
   token: string,
   /**
-   * Images the page refers to as `name:<name>`. With any, the page goes as
-   * multipart: the document is the part named `Presentation`, and each image
-   * is a part of its own. See docs/decisions/0012-images-on-a-new-page.md.
+   * Images the page refers to as `name:<name>` go as multipart: the document is
+   * the part named `Presentation`, each image a part of its own. See 0012.
    */
   parts: { name: string; media_type: string; bytes: Uint8Array }[] = [],
 ): Promise<Response> => {
@@ -671,18 +545,14 @@ export const onenoteCreatePage = async (
   await paceOneNote(token);
   const res = await fetch(url, { method: 'POST', headers, body });
 
-  // Not retried, exactly as the calendar insert is not: a repeated create makes
-  // a second page, and a 5xx does not say whether the first one landed. OneNote
-  // accepts no client-set id, so there is no collision to rely on either — which
-  // makes retrying strictly worse here than it is for an event.
+  // Never retried: OneNote takes no client-set id, so a repeat makes a second
+  // page.
   if (res.ok) return res;
 
   const detail = (await res.text().catch(() => '')).slice(0, 300);
 
-  // 40004 is the code the probe saw for a scope the token does not hold. An
-  // install granted onenote-create before connecting has a refresh token from
-  // the narrower consent screen, and every create would fail this way until it
-  // is renewed.
+  // 40004: the token lacks the scope, so a connection made before the grant
+  // must be renewed.
   if ((res.status === 401 || res.status === 403) && /40004|scope/i.test(detail)) {
     throw new ScopeError(
       'This Microsoft connection cannot create OneNote pages. Reconnect with ' +
@@ -697,17 +567,10 @@ export const onenoteCreatePage = async (
 };
 
 /**
- * Read a page back with the ids a patch can aim at.
- *
- * `includeIDs=true` is not optional and not a nicety: without it Graph returns
- * only the `data-id` values the page was created with, and a replace requires
- * the generated `id`. Microsoft warns those "might change after a page update",
- * so this is called immediately before the command that uses what it returns —
- * never once per session, and never carried across a write.
- *
- * The ETag comes back too, because it is the only thing that can tell us the
- * page moved between the read and the write. Verified honoured: a stale
- * `If-Match` is answered 412 rather than ignored.
+ * Read a page back with the ids a patch can aim at. `includeIDs=true` is
+ * required: a replace needs the generated `id`, which Microsoft warns may
+ * change after an update, so this is called right before the command that uses
+ * it. The ETag comes back too; a stale `If-Match` is answered 412.
  */
 export const onenotePageContent = async (
   pageId: string,
@@ -723,13 +586,7 @@ export const onenotePageContent = async (
   return { html: await res.text(), etag: res.headers.get('etag') };
 };
 
-/**
- * Create one section in a notebook.
- *
- * Narrow like `onenoteCreatePage`: one notebook id, one name, one POST, and no
- * retry, because a 5xx does not say whether the section landed and a second
- * attempt would make a second section. See docs/decisions/0011-creating-sections.md.
- */
+/** Create one section in a notebook: one POST, never retried. */
 export const onenoteCreateSection = async (
   notebookId: string,
   displayName: string,
@@ -757,19 +614,9 @@ export const onenoteCreateSection = async (
 };
 
 /**
- * Apply patch commands to one page.
- *
- * Narrow in the same way `onenoteCreatePage` is, and here the narrowness is
- * load-bearing rather than defensive: this is the only function in the package
- * that can destroy something a musician might want back. A general
- * `graphPatch(path)` would make that reachable from anywhere.
- *
- * Not retried. A 5xx does not say whether the patch landed, and a repeated
- * replace against an id read before the first attempt would aim at whatever
- * that id points at now. Where a caller wants to try again it must read the
- * page again first, which is the same rule the ids themselves impose.
- *
- * See docs/decisions/0004-onenote-page-maintenance.md.
+ * Apply patch commands to one page, the only function here that can destroy
+ * something the musician wants back. Never retried: a repeat could aim a stale
+ * id at whatever it points to now. See 0004.
  */
 export const onenotePatchPage = async (
   pageId: string,
@@ -777,9 +624,8 @@ export const onenotePatchPage = async (
     target: string;
     action: string;
     content: string;
-    // Only an `insert` carries one, and only Graph's own vocabulary is
-    // accepted: a misspelled position is not rejected by the API, it is
-    // ignored, and the content lands somewhere nobody previewed.
+    // Only Graph's own vocabulary: a misspelled position is silently ignored by
+    // the API.
     position?: 'before' | 'after';
   }[],
   token: string,
@@ -800,9 +646,8 @@ export const onenotePatchPage = async (
 
   const detail = (await res.text().catch(() => '')).slice(0, 300);
 
-  // The page changed under us. Reported as what it is rather than retried: the
-  // musician typing in OneNote while this ran is the likeliest cause, and
-  // writing over that is the exact harm the header exists to prevent.
+  // The page changed under us, most likely the musician editing: reported,
+  // never retried.
   if (res.status === 412) {
     throw new GraphError(
       'That page changed while this change was being prepared, so nothing was ' +
@@ -812,9 +657,8 @@ export const onenotePatchPage = async (
     );
   }
 
-  // 40003 is a page the musician wrote; 40006 is a page another application
-  // created. Both are Microsoft refusing on ownership, which is the boundary
-  // this capability rests on, so neither is reported as a fault.
+  // 40003 is a page the musician wrote; 40006 a page another application
+  // created. Microsoft refusing on ownership is the boundary, not a fault.
   if ((res.status === 401 || res.status === 403) && /40003|40006/.test(detail)) {
     throw new GraphError(
       'That page was not created by artist-mcp, so it cannot be changed. This ' +
@@ -834,10 +678,8 @@ export const onenotePatchPage = async (
     );
   }
 
-  // 20134 means the target did not resolve, which for a data-id is the missing
-  // '#' and for a generated id means it moved since the read. 20138 means the
-  // element resolved and does not support that action. They read alike and are
-  // not alike, so they are told apart here rather than in a log nobody reads.
+  // 20134: the target did not resolve (a data-id without '#', or a generated id
+  // that moved). 20138: the element does not support that action.
   if (/20134/.test(detail)) {
     throw new GraphError(
       'That part of the page could not be found, which usually means the page ' +

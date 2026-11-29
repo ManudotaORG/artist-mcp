@@ -15,17 +15,10 @@ import {
 } from './agent-registry.js';
 
 /**
- * Where the bundled playbooks live.
- *
- * Resolved when asked rather than at import, and never as
- * `new URL(..., import.meta.url)`: a bundler reads that form as an asset
- * reference, fails to resolve a directory, and the build dies before anything
- * runs. `dirname` says the same thing in a way static analysis leaves alone.
- *
- * The override exists for bundled deployments, where this file no longer sits
- * beside the pack — the chunk it ends up in is somewhere else entirely, so a
- * path relative to it points at nothing. Unset, which is every install from
- * npm, the behaviour is what it always was.
+ * Where the bundled playbooks live. Resolved with `dirname`, never `new
+ * URL(..., import.meta.url)`, which a bundler reads as an asset and fails on.
+ * The override is for bundled deployments, where this file no longer sits
+ * beside the pack.
  */
 const packRoot = (): string =>
   process.env.ARTIST_MCP_PACK_ROOT ??
@@ -47,12 +40,8 @@ type AgentSource = 'bundled' | 'remote' | 'local';
 const MAX_LOCAL_FILE_BYTES = 64 * 1024;
 
 /**
- * The directory a user's own playbooks are read from, if any.
- *
- * Held here rather than threaded through every call because it is settled once,
- * at startup, from the command line — and a Claude Desktop server is spawned
- * with no cwd worth trusting, so there is nothing to discover later. The env var
- * is the development and testing override, matching ARTIST_MCP_REGISTRY_URL.
+ * The directory a user's own playbooks are read from, settled once at startup
+ * from the command line; the env var is the testing override.
  */
 let explicitLocalRoot: string | undefined;
 
@@ -95,17 +84,12 @@ const fetchRemoteRegistry = async (): Promise<{ registry: AgentRegistry; url: UR
 };
 
 /**
- * Read a user's own pack.
- *
- * Deliberately not forgiving. A broken directory here must not fall back to the
- * bundled pack the way an unreachable remote registry does: the user said which
- * playbooks govern their work, and silently running different ones would
- * misreport what is in force — the one thing this layer cannot get wrong.
+ * Read a user's own pack. It never falls back to the bundle: running rules the
+ * user did not choose misreports what is in force.
  */
 const readLocalRegistry = async (root: string): Promise<AgentRegistry> => {
-  // A missing, doubled, or misfiled container is reported by the derivation
-  // itself, which knows which names it accepts. Repeating the check here meant
-  // two messages for one mistake, and only one of them mentioned both layouts.
+  // A missing, doubled or misfiled container is reported by the derivation
+  // itself.
   const registry = await deriveRegistry(root, {
     maxFileBytes: MAX_LOCAL_FILE_BYTES,
     rejectEmpty: true,
@@ -129,15 +113,9 @@ type Resolution = {
 };
 
 /**
- * Decide which files this run uses, and remember where each one came from.
- *
- * The choice and the reporting belong together: `agents status` exists so a user
- * can see which files are actually in force, and it would be worthless if it
- * re-derived the answer separately from the code that loads them.
- *
- * Local entries shadow the base pack by id rather than replacing it wholesale,
- * so editing one project type does not mean forking all thirteen files — and a
- * playbook added by a later package version still arrives.
+ * Decide which files this run uses and where each came from, in one place, so
+ * `agents status` reports what is loaded. Local entries shadow the base pack by
+ * id, so editing one playbook does not mean copying all of them.
  */
 const resolveRegistry = async (): Promise<Resolution> => {
   let base: { registry: AgentRegistry; source: AgentSource; origin: string };
@@ -165,22 +143,9 @@ const resolveRegistry = async (): Promise<Resolution> => {
   if (localRoot) {
     const local = (await readLocalRegistry(localRoot)).entries;
 
-    // Replacing rather than layering, where the deployment says so.
-    //
-    // Layering is right for a musician who has copied out a few playbooks and
-    // edited them: the ones they did not copy should keep working. Hosted is
-    // the other case — one pack, written for one notebook, and a bundled
-    // playbook surviving because the custom pack happens not to name its id is
-    // a generic rule in force that nobody chose. Cleared before the local
-    // entries go in, so what is served is exactly what is in that directory.
-    //
-    // Only ever narrows: a mode this does not recognise layers, which is what
-    // every install that has never heard of it already does.
-    // No emptiness check here, deliberately. `readLocalRegistry` already throws
-    // for a directory with no `artist/` and for one holding no Markdown, so by
-    // this line `local` cannot be empty and a guard would be unreachable code
-    // claiming to protect something. The strictness this mode needs is the
-    // strictness the local layer already has.
+    // Replacing rather than layering, where the deployment says so (hosted):
+    // what is served is exactly what is in that directory. An unknown mode
+    // layers. `readLocalRegistry` already refuses an empty directory.
     if (process.env.ARTIST_MCP_PACK_MODE === 'replace') byId.clear();
 
     for (const entry of local) {
@@ -228,12 +193,8 @@ const loadRemoteWorkflow = async (entry: AgentRegistryEntry): Promise<ReadWorkfl
 };
 
 /**
- * Read one file out of the user's directory.
- *
- * The checksum was derived from this same directory moments ago, so it proves
- * something narrower than the bundled one does — not "this is what we shipped"
- * but "this file did not change between being listed and being loaded". Worth
- * keeping: the user is editing these files while the server is running.
+ * Read one file out of the user's directory. The checksum proves only that the
+ * file did not change between listing and loading.
  */
 const loadLocalWorkflow = async (
   entry: AgentRegistryEntry,
@@ -258,9 +219,7 @@ const loadAgentWorkflow = async (id: string): Promise<LoadedAgentWorkflow> => {
 
   const read = async (): Promise<AgentRegistryEntry & { content: string }> => {
     if (entry.source === 'local') {
-      // No fall back to the bundled copy. A local id exists because the user
-      // wrote the file; answering with different text under the same id would be
-      // worse than saying the read failed.
+      // No fall back to the bundled copy under a local id.
       return loadLocalWorkflow(entry, localRoot ?? entry.origin);
     }
     if (entry.source === 'remote') {
@@ -329,12 +288,8 @@ const installAgentPack = async (directory = process.cwd()): Promise<void> => {
     }
   }
 
-  // The skip is right — this file is the user's to edit, and nothing here can
-  // tell a deliberate edit from a copy that simply predates the current one.
-  // But the two read identically at the terminal, and they need different
-  // actions: one is finished, the other is a user still holding rules that have
-  // since been rewritten. So say what the shipped file now contains and how to
-  // take it, rather than only that theirs was kept.
+  // This file is the user's, so it is skipped; say what the shipped file now
+  // contains and how to take it.
   if (agentsInstructionsSkipped) {
     console.log(
       'Left existing AGENTS.md unchanged — it differs from the shipped one, ' +
@@ -351,13 +306,7 @@ const installAgentPack = async (directory = process.cwd()): Promise<void> => {
   console.log('Read-only artist workflow pack is ready.');
 };
 
-/**
- * Report which workflow files are in force and where each one came from.
- *
- * Worth a command of its own because the failure it diagnoses is silent: the
- * server answers normally whichever files it read, so an edit that is not being
- * picked up looks exactly like an edit that had no effect.
- */
+/** Report which workflow files are in force and where each came from. */
 const runAgentsStatus = async (): Promise<void> => {
   const { entries, base, localRoot, remoteUnreachable } = await resolveRegistry();
   console.log(`Base pack: ${base.source}`);
@@ -380,11 +329,7 @@ const runAgentsStatus = async (): Promise<void> => {
 
 /**
  * The container an existing pack uses, or the visible one for a new directory.
- *
- * Keeping a directory on `.artist/` once it has one matters more than the
- * preference does: silently writing the visible name beside it would split the
- * pack in two, and the doubled-container error would then greet a user who had
- * only run the documented command twice.
+ * A directory on `.artist/` stays on it, or the pack would split in two.
  */
 const existingContainer = async (root: string): Promise<string> => {
   try {
@@ -398,22 +343,12 @@ const existingContainer = async (root: string): Promise<string> => {
 };
 
 /**
- * The default home for an editable pack, when the user names no directory.
- *
- * A folder of its own rather than files loose in the home directory. It sits
- * beside the hidden `~/.artist-mcp/` that holds the tokens — one visible folder
- * the user opens and edits, one hidden one they never touch.
+ * The default home for an editable pack: one visible folder beside the hidden
+ * `~/.artist-mcp/`.
  */
 const DEFAULT_EDITABLE_DIRECTORY = join(homedir(), 'artist-mcp');
 
-/**
- * Refuse to scatter a pack across the home directory itself.
- *
- * `agents install` defaults to the working directory, which is right in a
- * project and ruinous in a home folder: running it from `~` wrote `AGENTS.md`
- * and `.artist/` straight into it, where they sat unread. Naming the mistake
- * costs one check; cleaning it up afterwards costs the user their afternoon.
- */
+/** Refuse to scatter a pack across the home directory itself. */
 const assertNotHomeDirectory = (directory: string, command: string): void => {
   if (resolve(directory) !== resolve(homedir())) return;
   throw new Error(
@@ -435,19 +370,9 @@ type SeedResult = {
 };
 
 /**
- * Copy the whole pack into a directory the user owns, and say what happened.
- *
- * All of it, not a file at a time. Per-file opt-in made the user keep track of
- * which playbooks were theirs and which were still the package's, which is book-
- * keeping the tool should be doing — and the reason it existed, that a full copy
- * stops a later version's improvements arriving, is answered by this being
- * re-runnable rather than by pushing the problem outward: run it again after an
- * upgrade and playbooks new in that version are added, while anything edited is
- * left exactly as it is.
- *
- * Never overwrites. A file that differs from the shipped text is the user's, and
- * this cannot tell a deliberate edit from an experiment, so it reports and moves
- * on rather than deciding.
+ * Copy the whole pack into a directory the user owns. Re-runnable: playbooks
+ * new in a later version are added, and anything that differs from the shipped
+ * text is left as it is.
  */
 const seedEditablePack = async (
   directory: string = DEFAULT_EDITABLE_DIRECTORY,
@@ -455,9 +380,7 @@ const seedEditablePack = async (
   assertNotHomeDirectory(directory, 'init --editable');
   const registry = await readBundledRegistry();
   const root = resolve(directory);
-  // A fresh directory gets the visible container. The hidden one is right in a
-  // repository, beside AGENTS.md; here the user opens this folder in a file
-  // browser to edit what is in it, and a leading dot makes it look empty.
+  // A fresh directory gets the visible container, since the user browses it.
   const container = await existingContainer(root);
   const result: SeedResult = { root, container, added: [], unchanged: [], yours: [] };
 

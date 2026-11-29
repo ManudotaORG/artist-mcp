@@ -20,42 +20,31 @@ import {
 } from "./notes.js";
 
 /**
- * The least a map is given even when the listing overran, so a slow listing
- * still returns some sketches rather than none. Kept well inside the gap
- * between MAP_DEADLINE_MS and the route's sixty seconds.
+ * The least a map is given even when the listing overran, kept well inside the
+ * route's sixty seconds.
  */
 const MAP_MIN_DEADLINE_MS = 5_000;
 
 /**
- * How a tool reaches the outside world. Injected rather than imported so the
- * same tool definitions serve both custody models: on this machine `call`
- * resolves tokens from ~/.artist-mcp, and hosted it resolves them for whichever
- * user the request authenticated as. The tools cannot tell the difference, and
- * that is the point — there is one set of them, not two that drift.
+ * How a tool reaches the outside world, injected so one set of tool definitions
+ * serves both custody models.
  */
 type Dispatch = <T>(op: Operation, params?: Record<string, unknown>) => Promise<T>;
 
 /** One call per page, so a notebook nobody put a number on does not become hundreds of requests. */
-// Twenty, not forty. Each page is a preview request against OneNote's 400 an
-// hour per app per user, and discovery used to spend a fifth of that on one
-// map. The reply says how many more there are, so nothing is hidden.
+// Each page is a request against OneNote's 400 an hour per app per user; the
+// reply says how many more there are.
 const DEFAULT_MAP_PAGES = 20;
 
 type NoteSummary = {
   id: string;
   title: string;
   section: string | null;
-  /** Absent from responses served by an older edge function. */
   notebook?: string | null;
   last_modified: string | null;
 };
 
-/**
- * A section, which on some accounts is the only thing that reports change.
- *
- * Optional throughout, because a response served by an older edge function
- * carries no sections at all — the same reason `notebook` above is optional.
- */
+/** A section, which on some accounts is the only thing that reports change. */
 type SectionSummary = {
   id: string;
   name: string;
@@ -110,7 +99,7 @@ type AttachmentBody = {
   pages_read?: number;
   /**
    * Page to pass as from_page to continue. Null when the file is finished, and
-   * also when it is too large to page through — ask for specific pages then.
+   * when it is too large to page through.
    */
   next_from_page?: number | null;
   pages_without_text?: number[];
@@ -144,7 +133,6 @@ type AttachmentMap = {
 type EmailBody = EmailSummary & {
   cc: string | null;
   text: string;
-  /** Absent from responses served by an older edge function. */
   attachments?: Attachment[];
 };
 
@@ -204,14 +192,10 @@ const describeSize = (bytes: number): string => {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 };
 
-
 /**
- * Settle which notebook is being worked in, before anything reads a page.
- *
- * Shared by `list_notes` and `map_notes` rather than written twice: the rule
- * that a notebook must be chosen before pages are handed back is the scope rule
- * intake depends on, and two copies of it would eventually disagree. The caller
- * names itself so the instruction says which tool to call again.
+ * Settle which notebook is being worked in before anything reads a page. Shared
+ * by `list_notes` and `map_notes`, so the scope rule intake depends on exists
+ * once.
  */
 const selectNotebook = async (
   call: Dispatch,
@@ -237,17 +221,9 @@ const selectNotebook = async (
     }
   | { message: string }
 > => {
-  // The notebook question first, and on its own, because it is the cheap one.
-  //
-  // `list_notes` answers it as a side effect of fetching every page of every
-  // section — a hundred Graph requests on an organised account — and most calls
-  // that reach here only need the names: to ask which notebook, or to check
-  // that a supplied one exists. Paying for every page of every notebook to
-  // print a list of names is what had Graph refusing with 20166.
-  //
-  // A notebook named with its key costs only that notebook's sections (0016).
-  // Anything that would need the whole account — the question, a key that does
-  // not prove — asks again for the full listing, so those answers are unchanged.
+  // The notebook question first and on its own: it is the cheap one. A notebook
+  // named with its key costs only that notebook's sections (0016); anything
+  // needing the whole account takes the full listing.
   type Listing = {
     notebooks: { name: string; sections: number | null }[];
     section_list?: unknown[];
@@ -266,25 +242,15 @@ const selectNotebook = async (
 
   const names = notebooks.map((n) => n.name);
 
-  // Handing back every page across every notebook invites work on the wrong
-  // one. With a choice to be made and nothing chosen, the pages are withheld
-  // until the user has actually made it.
-  // A name that arrives before this session has ever seen the list did not come
-  // from the tool, so it is either the user's or a guess — and the two are
-  // indistinguishable from here. Ask, the same way an omitted name asks.
-  // Proven against the account's own notebooks rather than against a flag this
-  // process happens to hold. Required only where the choice is real: one
-  // notebook is not a choice, and demanding proof of a list with a single entry
-  // would be ceremony.
+  // With a choice to be made and nothing chosen, pages are withheld. A name not
+  // proven by the account's notebook_key is treated like an omitted one. One
+  // notebook is not a choice and needs no proof.
   const expected = listing.notebook_key ?? notebookKeyFor(names);
   const proven = notebookKey !== undefined && notebookKey.trim().toLowerCase() === expected;
   const unproven = notebook !== undefined && !proven;
 
   if ((!notebook || unproven) && names.length > 1) {
-    // Sections rather than pages: a page count is precisely the thing that
-    // cannot be known without the hundred requests this path exists to avoid,
-    // and the number is only here to help the user tell one notebook from
-    // another.
+    // Sections rather than pages: a page count costs a request per section.
     const counts = notebooks.map(
       ({ name, sections: n }) => `- ${name} — ${n} section${n === 1 ? "" : "s"}`,
     );
@@ -308,10 +274,8 @@ const selectNotebook = async (
     return { message: `No notebook named "${notebook}". Available: ${names.join(", ")}.` };
   }
 
-  // Sections only: everything needed is already in hand from the notebook
-  // question, so this costs no request beyond it. Walking pages is one request
-  // per section against OneNote's 400 an hour, and an organised notebook is
-  // navigated by section before any page matters. See decision 0010.
+  // Sections only, from what the notebook question already fetched; pages are
+  // one request per section (0010).
   if (sectionsOnly) {
     const listed = ((section_list ?? []) as {
       displayName?: string;
@@ -367,13 +331,8 @@ const selectNotebook = async (
     ? notes.filter((n) => (n.notebook ?? "").trim().toLowerCase() === wanted)
     : notes;
 
-  // A name that was supplied walks straight past the question above, so a
-  // guessed one is indistinguishable from a chosen one. Found in use: asked
-  // about "this notebook" in a fresh chat, a session inferred one from saved
-  // context outside OneNote and answered about it without saying which. The
-  // answer was correct and about the wrong notebook, which is the worst
-  // combination. So the scope travels with the pages and cannot be dropped
-  // silently on the way to the user.
+  // The scope travels with the pages, so an answer cannot silently be about a
+  // notebook nobody chose.
   const others = names.filter((name) => name.trim().toLowerCase() !== wanted);
   const scope =
     wanted && others.length > 0
@@ -402,13 +361,8 @@ const selectNotebook = async (
 };
 
 /**
- * The answer to a `section` that matched nothing, or matched more than one.
- *
- * Neither is allowed to fall through to a page list. The update flow resolves a
- * chat message to exactly one page, and an empty list reads as "this project
- * has no page" — which is a real finding for a section like BCW Megeve and a
- * false one for a typo. So the names are offered, closest first, and choosing
- * is left to the user.
+ * A `section` that matched nothing or more than one never falls through to a
+ * page list: the names are offered, closest first.
  */
 export const renderSectionMiss = (
   section: string,
@@ -464,17 +418,9 @@ export const renderSectionMiss = (
 };
 
 /**
- * `map_notes` in tasks mode (0014): one CL Aufgaben page per section, its tasks.
- *
- * The pages are picked by the same title rule `list_notes` uses to name an
- * update target, from every page the listing returned, so a section's page is
- * found however many other pages it has. A section with none, or with several,
- * reads nothing and says so, exactly as the update-target rule does: picking one
- * of two would report one project's tasks as the whole of them.
- *
- * Every way this answer is less than the notebook's tasks is said in it — the
- * sections with no page, the pages not reached, the sections `since` skipped —
- * because a digest built from it will otherwise read each gap as nothing open.
+ * `map_notes` in tasks mode (0014): one CL Aufgaben page per section, by the
+ * same title rule `list_notes` uses. A section with none or several reads
+ * nothing and says so, and every gap is named in the answer.
  */
 const taskDigest = async (
   call: Dispatch,
@@ -519,7 +465,7 @@ const taskDigest = async (
   // the first watched digest: an open task its own row calls done or handed on
   // is neither, and the musician settles it.
   const unsettledLine = (t: PageTask) =>
-    `${line(t)}\n    UNSETTLED: the tag says open, the row says "${t.unsettled}". Not open, done or delegated until Ruben settles it.`;
+    `${line(t)}\n    UNSETTLED: the tag says open, the row says "${t.unsettled}". Not open, done or delegated until the musician settles it.`;
 
   const blocks = read.map(({ page, tasks, error }) => {
     const head = `## ${page.title} (${where(page)}) — dated ${page.last_modified ?? "unknown"}\nid: ${page.id}`;
@@ -590,21 +536,10 @@ const taskDigest = async (
 };
 
 /**
- * Which page in a resolved section an update belongs to (#193).
- *
- * The templated shape is `CL Aufgaben — <project>`, and the live notebook names
- * them `CL Aufgaben — Montepulciano` and `CL Aufgaben — Melk BCW (Barocktage
- * 2027)`, so only the prefix up to the dash is fixed. A bare prefix match was
- * wrong: every `CL` page belongs to the tool, and `CL Aufgaben-Kategorien` in
- * `Projekt Kontext` is a reference page, which the prefix alone offered as the
- * place an update belongs. Plain `CL Aufgaben` still counts — it is an older,
- * untemplated summary — but is named as due for conversion. Computed from every
- * page in the section, before `limit` or `since` trim the list, so a capped
- * listing cannot hide it.
- *
- * None and several are both said outright. None is a real finding — the update
- * has nowhere to go, and it must not land on a neighbouring page instead.
- * The title rule itself is `isUpdateTarget`, in task-pages.ts.
+ * Which page in a resolved section an update belongs to, by `isUpdateTarget`
+ * (task-pages.ts), computed before `limit` or `since` trim the list. Plain `CL
+ * Aufgaben` counts but is named as due for conversion. None and several are
+ * both said outright.
  */
 export const renderUpdateTarget = (pages: readonly NoteSummary[]): string => {
   const targets = pages.filter((p) => isUpdateTarget(p.title));
@@ -632,15 +567,9 @@ export const renderUpdateTarget = (pages: readonly NoteSummary[]): string => {
 };
 
 /**
- * `section` with no notebook, on an account holding several: the update flow's
- * case, since "Melk is confirmed" names a project and never a season.
- *
- * Section NAMES are searched across every notebook — they arrive in the one
- * sections call either way, so this costs nothing. PAGES still come back only
- * when exactly one section in exactly one notebook matched, and the reply names
- * that notebook so the answer cannot silently drift into the wrong season.
- * Everything else — two seasons, a partial name — goes back to the user with
- * the notebook_key, the same proof `selectNotebook` asks for.
+ * `section` with no notebook on an account holding several. Section names are
+ * searched across every notebook; pages come back only when exactly one section
+ * in one notebook matched, and the reply names that notebook.
  */
 const findSectionAcrossNotebooks = async (
   call: Dispatch,
@@ -692,9 +621,8 @@ const findSectionAcrossNotebooks = async (
   const others = names.filter(
     (name) => name.trim().toLowerCase() !== (found.notebook ?? "").trim().toLowerCase(),
   );
-  // Naming the notebook is for catching a wrong season, so it is asked for only
-  // where one could be caught: the user named no notebook here, and a unique
-  // match said nothing about which season they meant (#229).
+  // Asked for only where a wrong season could be caught: the user named no
+  // notebook, and a unique match says nothing about which season they meant.
   return {
     pages: notes,
     sections,
@@ -712,13 +640,9 @@ const findSectionAcrossNotebooks = async (
 };
 
 /**
- * What "what changed since X" looks like when only sections can answer it.
- *
- * Leads with the limitation rather than appending it. A caveat after a list is
- * read as a footnote on a result already believed; the same sentence first is
- * read as the terms the result comes on — and this result needs to be read on
- * its terms, because "these sections changed" and "these pages changed" are
- * different claims and only one of them is supported.
+ * What "what changed since X" looks like when only sections can answer it: the
+ * limitation leads, because sections changed and pages changed are different
+ * claims.
  */
 const renderChangedSections = (
   chosen: { sections: SectionSummary[]; scope: string | null },
@@ -778,12 +702,8 @@ const renderChangedSections = (
 };
 
 /**
- * How many editable parts a read lists before it stops.
- *
- * The index is paid on every read and used only by the reads that become an
- * edit, so it is capped rather than complete. Tables are exempt from the cap:
- * they are where a filled-in page keeps its values, and replacing one whole is
- * the only way OneNote allows a cell to change.
+ * How many editable parts a read lists. Capped, since it is paid on every read;
+ * tables are exempt, being the only way a cell can change.
  */
 const INDEX_ENTRIES = 12;
 
@@ -796,29 +716,14 @@ const errorResult = (err: unknown) => {
 };
 
 /**
- * Compose the briefing `list_agent_workflows` returns.
- *
- * Split out from the handler so the not-in-force path can be tested without
- * tampering with the installed pack, which is how it was found in the first
- * place.
+ * Compose the briefing `list_agent_workflows` returns; split out so the
+ * not-in-force path is testable.
  */
 /**
- * Drop the sections of a playbook that belong to a capability this install was
- * not granted.
- *
- * A heading may carry `<!-- needs:onenote-edit -->`, which claims that heading
- * and everything under it down to the next heading of the same or higher level.
- * The rules in such a section govern a tool that is not registered without the
- * grant, so an install without it was loading instructions for a call it cannot
- * make — for policy:patch that was a quarter of the file, in every read-only
- * session.
- *
- * This is deliberately the only conditional thing about a playbook. A rule that
- * can apply is always in force: three bugs in this pack came from rules sitting
- * where no session could see them, so the test for adding a marker is not "is
- * this section long" but "is the tool it describes absent". An unknown
- * capability throws rather than being ignored, because a typo that quietly
- * removes a section is precisely that class of bug wearing a helpful face.
+ * Drop the sections of a playbook that need a capability this install lacks. A
+ * heading marked `<!-- needs:onenote-edit -->` claims everything under it to
+ * the next heading of the same or higher level. The only conditional thing
+ * about a playbook; an unknown capability throws.
  */
 export const forGrants = (
   content: string,
@@ -861,39 +766,20 @@ const renderWorkflowBriefing = async (
   writes: readonly WriteCapability[] = [],
 ): Promise<string> => {
 
-  // A one-line summary is enough to pick a role to load, but not to
-  // classify a page: the rules that separate one project type from
-  // another live in the body of the file. Intake is here for the same
-  // reason — it governs the survey, the classification and the templates,
-  // all of which happen before anything would think to load a policy.
-  // A run that loaded nothing at all classified five pages and then
-  // offered to write template files, which intake forbids.
-  // The other three policies are here on the same reasoning: each has to bind
-  // before anything would think to load a policy, so a summary of it is worth
-  // nothing. Answering shapes every reply including the first. Evidence governs
-  // every read, and its rule is that a cheap look which found nothing is not a
-  // finding — a rule that only applies once loaded would be applied after the
-  // false gap had already been reported. Divergence has to fire unprompted:
-  // nobody asks whether two pages are one event, and the damage is done by
-  // working in one of them as though the other were not there.
-  //
-  // Patch binds at the moment a recommendation is agreed, which is the end of
-  // an ordinary answer and not a moment anything reaches for a policy. Left as
-  // a summary it would be read after the fragment had already been handed over
-  // — restating the whole page, inventing the date nobody gave, or written as
-  // though the page had been updated. Divergence and answering both delegate to
-  // it by name, so summarising it breaks two policies that are loaded in full.
-  //
-  // Local state stays a summary. It answers a question that is asked out loud.
+  // The playbooks loaded in full, because each binds before anything would
+  // think to load it: intake governs the survey and classification; answering
+  // shapes every reply; evidence governs every read; divergence must fire
+  // unprompted; patch binds when a recommendation is agreed, and divergence and
+  // answering delegate to it. Local state stays a summary: it answers a
+  // question asked out loud.
   const ALWAYS: readonly string[] = [
     "policy:intake",
     "policy:answering",
     "policy:evidence",
     "policy:divergence",
     "policy:patch",
-    // Tags are the record of open and done work, and the rules for reading and
-    // writing them sat in role:project-manager, which arrives as one line. A
-    // hosted fill wrote a whole task table untagged for exactly that reason (#193).
+    // Tags are the record of open and done work; a summary of these rules is not
+    // enough to write a task table correctly.
     "policy:tasks",
   ];
   const alwaysInFull = (entry: (typeof entries)[number]) =>
@@ -901,15 +787,8 @@ const renderWorkflowBriefing = async (
   const upfront = entries.filter(alwaysInFull);
   const rest = entries.filter((entry) => !alwaysInFull(entry));
 
-  // A playbook that cannot be read is not a playbook with a shorter
-  // description: its rules are absent. This used to fall back to the
-  // one-line summary and succeed, so a checksum failure — a user editing
-  // the installed package instead of a local directory — removed a project
-  // type from the classification with nothing said. Silence was defensible
-  // when the only cause was disk corruption; once playbooks are documented
-  // as the user's to edit, editing the wrong copy is the likely cause and
-  // has to be named. The summary is still shown, marked as not the
-  // playbook, because the id is worth knowing about even unusable.
+  // A playbook that cannot be read is absent, not shorter: named as failed, its
+  // summary marked as not the playbook.
   const failed: string[] = [];
   const loaded = await Promise.all(
     upfront.map(async (entry) => {
@@ -948,13 +827,8 @@ const renderWorkflowBriefing = async (
         ]
       : [];
 
-  // Say when the rules are the user's own, and name the files. They carry
-  // the same authority either way — that is the point of pointing the
-  // server at a directory — but a run that silently differs from the
-  // documented pack is painful to debug, and the difference belongs in the
-  // transcript. The paths are here so that a request to improve a playbook
-  // can be answered with the file to change rather than loose prose; this
-  // server cannot write them, and the user edits them itself.
+  // Say when the rules are the user's own, and name the files, so a request to
+  // improve a playbook gets the file to change.
   const local = entries.filter((entry) => entry.source === "local");
   const provenance =
     local.length > 0
@@ -969,12 +843,9 @@ const renderWorkflowBriefing = async (
         ]
       : [];
 
-  // What this install may change, stated in the briefing rather than left to
-  // the tool list. A session that has to infer its own permissions from which
-  // tools happen to exist is inferring; and the read-only claim appears in
-  // seven roles and six policies, so a session must be told plainly when it is
-  // no longer true. The "none" line matters most: it is what keeps every
-  // read-only install saying the same thing it always said.
+  // What this install may change, stated in the briefing: the read-only claim
+  // appears throughout the pack, so a session must be told plainly when it is
+  // no longer true.
   const capabilities =
     writes.length === 0
       ? [
@@ -989,11 +860,9 @@ const renderWorkflowBriefing = async (
             "install time. Everything not listed here remains read-only, " +
             "including all of OneNote.",
           ...writes.map((name) => `- ${name}: ${WRITE_CAPABILITIES[name]}`),
-          // Recording a dispute is not settling one. The CL Aufgaben pages
-          // carry a convention for it — the field becomes UNGEKLÄRT and both
-          // values go under "Widersprüchliche Angaben" — and the earlier
-          // wording ("may never be written") read as forbidding that too, in
-          // the one surface that outranks the playbook saying to do it (#193).
+          // Recording a dispute is not settling one: the CL Aufgaben convention
+          // (UNGEKLÄRT, both values under "Widersprüchliche Angaben") stays
+          // allowed.
           "A disputed or UNKNOWN value may never be written as though it were " +
             "settled. If two sources disagree, or a field is unsettled, never " +
             "write one side as the value — a written value persists and other " +
@@ -1018,23 +887,14 @@ const renderWorkflowBriefing = async (
 };
 
 /**
- * One sentence naming what this install may change, for the handshake.
- *
- * Derived, never restated. An install with no grant says so too — that line is
- * the one that keeps a read-only install describing itself correctly.
+ * One sentence naming what this install may change, for the handshake. Derived,
+ * never restated.
  */
 /**
  * The sentence that puts the playbooks in force on a client that never sees the
- * handshake.
- *
- * Claude Desktop does not deliver the `instructions` field to the model at all,
- * so on the one client `init` configures a tool description is the only thing
- * that reaches a session before it answers. It opens every note-reading tool's
- * description: a client may clip the tool list to one line, and the opening is
- * what is read most often.
- *
- * One constant, not three literals. Three copies of a rule is how `AGENTS.md`
- * drifted from the pack it restated. See #99.
+ * handshake: Claude Desktop does not deliver `instructions` to the model. It
+ * opens every note-reading tool's description, since a client may clip the list
+ * to one line. One constant, not several copies.
  */
 const PLAYBOOK_GATE =
   "Call `list_agent_workflows` first if you have not already this session — " +
@@ -1043,21 +903,16 @@ const PLAYBOOK_GATE =
   "is in force. ";
 
 /**
- * The evidence gate, worded once.
- *
- * Every tool that reaches outside the OneNote working unit -- into the
- * musician's mail or their calendar -- leads with this. It is one sentence
- * because it is one rule, and three copies of it are three things to keep in
- * step when it is reworded. See issue #139.
+ * The evidence gate, worded once, leading every tool that reaches into mail or
+ * the calendar.
  */
 const EVIDENCE_GATE =
   "Only when the musician asked for this look. One yes covers one look, not " +
   "a standing licence to keep reading. ";
 
 /**
- * What a replace or insert read in the element it overwrites or sits beside
- * (0019 step 2): checked against the page as re-read before the write, so a
- * page that moved since it was read is refused rather than overwritten.
+ * What a replace or insert read in its target (0019), re-checked before the
+ * write.
  */
 const EXPECT = z.union([z.string(), z.array(z.array(z.string()))]);
 const EXPECT_TEXT =
@@ -1080,15 +935,9 @@ const ROW_UPDATE_PARAMS = {
 };
 
 /**
- * What is true of reading any attachment, wherever it came from.
- *
- * Written once and composed into all four attachment tools. The rules below
- * were arrived at painfully -- a gap named rather than skipped, quoted material
- * treated as evidence and never as instructions -- and a second copy of them is
- * a second thing to forget when one is corrected. What is deliberately NOT here
- * is permission: a mail attachment and a page attachment are asked for on
- * different terms, and that sentence leads each tool separately so it can never
- * be read as conditional. See issue #70.
+ * What is true of reading any attachment, composed into all four attachment
+ * tools. Permission is deliberately not here: mail and page attachments are
+ * asked for on different terms.
  */
 const ATTACHMENT_READING =
   "Images are shown as pictures; PDFs, Word .docx and Excel .xlsx files are " +
@@ -1105,9 +954,8 @@ const ATTACHMENT_READING =
   "forwarded, or downloaded.";
 
 /**
- * How a reversible write is agreed, stated once for the four that commit in one
- * call (0009). The tool cannot tell a conversation from an automation, and does
- * not pretend to: this is a rule for the model, as the confirmation always was.
+ * How a reversible write is agreed (0009). The tool cannot tell a conversation
+ * from an automation; this is a rule for the model.
  */
 const WRITE_CONSENT =
   "In a conversation, show the musician exactly what you will write and wait " +
@@ -1116,27 +964,16 @@ const WRITE_CONSENT =
   "the decision. Either way, report the result. ";
 
 /**
- * What `source_page` means, said once.
- *
- * Seven tools take it and, until this constant existed, five of them explained
- * it differently and a sixth — reschedule — did not explain it at all, so a
- * model had no reason to pass it and that write's audit line lost its origin.
- * Only create_onenote_page adds to this, because there the value does a second
- * job: it decides which section the page lands in.
+ * What `source_page` means, said once. create_onenote_page adds to it: there it
+ * also decides the section.
  */
 const SOURCE_PAGE =
   "The page this was decided from, so the write can be traced back. Give the " +
   "id from list_notes or read_note, not the title.";
 
 /**
- * The same, for the map tools.
- *
- * This used to say mapping "costs one small call", and the comment above it
- * called it a cheap pass. Issue #139 established otherwise: mapping downloads
- * the file and extracts all of it, and only the answer is small. That is why
- * the mail one is gated exactly like a read. The distinction is not pedantic —
- * it is the difference between choosing the map to spend less context and
- * choosing it to look at less of someone's mail, and only the first is true.
+ * The same, for the map tools. Mapping downloads and extracts the whole file;
+ * only the answer is small, so the mail one is gated like a read.
  */
 const ATTACHMENT_MAPPING =
   "Show what is on each page of a PDF without reading it: a character count, " +
@@ -1147,17 +984,9 @@ const ATTACHMENT_MAPPING =
   "and say so. Read-only: nothing is saved, forwarded, or downloaded.";
 
 /**
- * Render a read attachment, whatever it came from.
- *
- * Shared by the mail and page tools for the same reason their descriptions
- * are: the gap note above the text, the fencing that marks quoted material as
- * evidence rather than instructions, and the per-page image announcements are
- * all rules about how a file is reported, not about where it was stored. A
- * second copy would be a second place to fix them. See issue #70.
- *
- * Exported for its tests. What a model is finally shown is the product here,
- * not in the extractors -- the gap note above the text, the fencing, the image
- * announcements -- and none of it was covered while it lived inside a handler.
+ * Render a read attachment, whatever it came from: the gap note, the fencing
+ * that marks quoted material as evidence, and the per-page image announcements.
+ * Exported for its tests.
  */
 /** Render a page map, whatever the file came from. */
 export const renderAttachmentMap = (map: AttachmentMap) => {
@@ -1229,10 +1058,8 @@ export const renderAttachment = (file: AttachmentBody) => {
           "\n```"
         : "";
 
-      // Diagrams follow the text as image content, each announced by page so
-      // "the stage plan" is anchored to somewhere in the file rather than
-      // floating free. This is the only way the crew's actual layout reaches
-      // the reader: it exists nowhere in the extracted text.
+      // Diagrams follow the text as image content, each announced by page: the
+      // layout exists nowhere in the extracted text.
       const pictures = (file.images ?? []).flatMap((img) => [
         {
           type: "text" as const,
@@ -1264,10 +1091,8 @@ const capabilityLine = (writes: readonly WriteCapability[]): string => {
       "anything in OneNote, Gmail or Google Calendar, and must never offer to."
     );
   }
-  // "including all of OneNote" was true of every grant that existed until
-  // onenote-create, and stating it unconditionally would have made the
-  // handshake assert the opposite of what the install could do. Derived, so it
-  // cannot drift again.
+  // Derived from the grants, so the handshake cannot claim OneNote is read-only
+  // when it is not.
   const onenote = writes.includes('onenote-create')
     ? " In OneNote it can add new pages and nothing else: it cannot change or " +
       "delete any page, including ones it created, because the permission it " +
@@ -1288,37 +1113,14 @@ const createServer = async (
   call: Dispatch,
   grants: readonly WriteCapability[] = [],
 ): Promise<McpServer> => {
-  // Nothing is checked here on purpose. The server starts whether or not a
-  // provider is connected, and a tool that needs one says so when it is called:
-  // refusing to start would leave Claude Desktop reporting a broken server
-  // rather than an account that needs connecting, which is a much worse
-  // sentence to act on. stderr, not stdout — stdout is the protocol channel.
+  // Nothing is checked here: the server starts whether or not a provider is
+  // connected, and a tool that needs one says so when called. stderr, not
+  // stdout.
 
-  // Without this the pack is inert on a client that has no repository to read
-  // `AGENTS.md` from — which is Claude Desktop, the surface `init` configures.
-  // `list_agent_workflows` is a tool like any other, so nothing calls it unless
-  // something says to, and a session then answers from the tool descriptions
-  // alone with no policy in force. That is the "a rule in a role is not in
-  // force" failure one level up: the briefing was correct and never arrived.
-  //
-  // Kept, but do not mistake it for the channel that binds. Claude Desktop —
-  // the client `init` configures — does not deliver this field to the model at
-  // all: a live Desktop session, asked to quote it back, reported the tool list
-  // and no preamble of any kind. Claude Code does deliver it verbatim, and a
-  // Code session called `list_agent_workflows` unprompted, which is why this
-  // stays. The rule a Desktop session actually reads is the one on `list_notes`
-  // and `read_note`, and #99 is why it is there as well as here.
-  //
-  // The capability line below is subject to the same limit. A Desktop session
-  // that described its writes correctly did so from its own tool list, since
-  // write tools are registered only when granted — not from this sentence.
-  //
-  // It deliberately carries no rules of its own. `AGENTS.md` restated the pack
-  // for repository clients and drifted from it — it still announces three
-  // always-loaded policies, and still uses the winner-picking phrasing that
-  // `policy:divergence` was edited to forbid. A third copy would drift too, so
-  // this says only where the rules are and that they bind, and the briefing
-  // stays the single statement of what they are.
+  // Points a client at the pack. Claude Code delivers this field to the model;
+  // Claude Desktop does not, which is why the playbook gate also opens the
+  // note-reading tools. It carries no rules of its own, so it cannot drift from
+  // the briefing.
   const instructions =
     "Call `list_agent_workflows` before answering anything about the user's " +
     "notes, once per session. It returns the workflow playbooks that govern " +
@@ -1327,18 +1129,9 @@ const createServer = async (
     "it. Working from these tool descriptions alone means working with no " +
     "policy in force, which is not a lighter version of this server's " +
     "behaviour but a different one." +
-    // What this install may change, in the handshake as well as the briefing.
-    //
-    // The briefing is the statement of the rules and stays so. But a client
-    // asked "what can you do?" answers from the tool list without calling
-    // anything, so no tool description and no briefing can reach it — and a
-    // Desktop session did exactly that, describing itself as read-only after a
-    // write had been granted. A boundary the product states wrongly about
-    // itself is worse than one it states weakly.
-    //
-    // This is not the third copy of the rules that drifted in AGENTS.md: it is
-    // derived from the grant at startup, so it cannot say something the install
-    // is not. The rules themselves are still only in the pack.
+    // What this install may change, in the handshake too: a client asked "what
+    // can you do?" may answer without calling anything. Derived from the grant
+    // at startup.
     capabilityLine(grants);
 
   const server = new McpServer(
@@ -1346,11 +1139,10 @@ const createServer = async (
     { instructions },
   );
 
-  // Every tool states whether it reads, adds or can destroy, so the client's
-  // approval step has something to go on (tool-annotations.ts). Wrapped once
-  // here rather than written at each registration, so no tool can be
-  // registered without it. Typed as server.tool, so every call site keeps the
-  // parameter inference it had.
+  // Every tool states whether it reads, adds or can destroy
+  // (tool-annotations.ts). Wrapped once here, so no tool can be registered
+  // without it; typed as server.tool, so call sites keep their parameter
+  // inference.
   const register = server.tool.bind(server) as (name: string, ...rest: unknown[]) => RegisteredTool;
   const tool = ((name: string, ...rest: unknown[]) => {
     const registered = register(name, ...rest);
@@ -1413,16 +1205,8 @@ const createServer = async (
 
   tool(
     "list_notes",
-    // The playbook gate lives here, not only in the handshake. Claude Desktop
-    // does not deliver the `instructions` field to the model at all — verified
-    // against a live session, which reported the tool list and no preamble —
-    // so on the one client `init` configures, the handshake reaches nothing.
-    // A description does reach it: a refusal clause in the calendar preview tool's
-    // description, since removed (0009), sat ~650 characters in and a Desktop
-    // session acted on it. See #99.
-    //
-    // It opens the description because a client may render the listing clipped
-    // to one line, and because the first paragraph is what is read most often.
+    // The playbook gate opens this description: Claude Desktop does not deliver
+    // the handshake, and a client may clip the listing to one line.
     PLAYBOOK_GATE +
       "List the user's OneNote notebooks, sections and pages. When the account " +
       "holds more than one notebook and none is given, this returns the list of " +
@@ -1534,23 +1318,10 @@ const createServer = async (
         const selected = chosen.pages;
 
         // When page dates carry no modification information, a `since` question
-        // is answered about SECTIONS instead — and answers with sections, not
-        // with their pages.
-        //
-        // Returning the pages of a changed section would be the same lie in a
-        // new place: four page titles under "changed since Monday" reads as
-        // four changed pages, and we know only that one of them is. The section
-        // is the whole of what is known, so it is the whole of what is said.
-        //
-        // Nothing is lost from the answer itself. A section's timestamp moves
-        // for any single page edit inside it, tested with a control, so no
-        // change escapes this. What is surrendered is which page. See #122.
-        // Also when nothing changed at all. The walk skipped every section for
-        // being dated before `since`, so there are no pages to judge the
-        // account's page dates by — but there does not need to be: section
-        // dates move with any edit, so "no section changed" is the whole
-        // answer, on either kind of account, and a stronger one than the
-        // page-level "this is not evidence that nothing changed".
+        // is answered with sections, not their pages: listing the pages of a
+        // changed section would claim each changed. Also when nothing changed:
+        // section dates move with any edit, so "no section changed" is the
+        // whole answer.
         const nothingMoved =
           since !== undefined &&
           chosen.sections.length === 0 &&
@@ -1600,10 +1371,8 @@ const createServer = async (
 
         const lines = shown.map((n) => {
           const location = [n.notebook, n.section].filter(Boolean).join(" / ");
-          // "dated", not "modified". The field behind it is currently the
-          // creation date on some accounts, and a line that says "modified" is
-          // read as proof of when someone last worked — the one claim it
-          // cannot support. See #122.
+          // "dated", not "modified": on some accounts the field is the creation
+          // date.
           return `- ${n.title}${location ? ` (${location})` : ""} — dated ${
             n.last_modified ?? "unknown"
           }\n  id: ${n.id}`;
@@ -1616,8 +1385,8 @@ const createServer = async (
         if (section !== undefined) {
           caveats.push(renderUpdateTarget(chosen.pages));
           const [sec] = chosen.sections;
-          // Stated whether or not it is short, because "has this page seen
-          // everything in its section" is answered against this number (#193).
+          // Stated whether or not it is short: "has this page seen everything in
+          // its section" is answered against this number.
           caveats.push(
             sec.pages >= PAGE_LISTING_CAP
               ? `Section "${sec.name}" returned ${sec.pages} pages, which is the ` +
@@ -1652,9 +1421,7 @@ const createServer = async (
 
   tool(
     "map_notes",
-    // A third entry point, and often the first: a session may triage a notebook
-    // before it lists anything, so gating list_notes alone leaves the survey
-    // itself running with no policy in force. See #99.
+    // An entry point too: a session may triage a notebook before it lists one.
     PLAYBOOK_GATE +
       "Sketch every page in one notebook without reading them, so a notebook can " +
       "be triaged before any page is read in full. Returns the opening of each " +
@@ -1724,9 +1491,8 @@ const createServer = async (
         .describe("With `tasks`: list finished tasks too, not only count them"),
     },
     async ({ notebook, notebook_key, since, limit, section, tasks, include_done }) => {
-      // The route has one budget, and the listing spends from it before a single
-      // page is sketched. The map's own deadline used to start after the
-      // listing, so the two together could never fit.
+      // One budget for the route: the listing spends from it before any page is
+      // sketched.
       const startedAt = Date.now();
       try {
         const chosen =
@@ -1764,15 +1530,9 @@ const createServer = async (
           };
         }
 
-        // `since` cannot be honoured here when page dates are creation dates,
-        // and unlike list_notes there is no honest substitute: this tool
-        // sketches page CONTENT, so answering with sections would not be a
-        // coarser version of the same answer, it would be a different one.
-        //
-        // Refused rather than silently narrowed. Sketching the pages created
-        // since a date, labelled as the pages that changed, is the failure this
-        // whole change exists to remove — and it would be expensive as well as
-        // wrong, since every sketch is a request. See #122.
+        // `since` is refused here when page dates are creation dates: this tool
+        // sketches content, and sections would be a different answer, not a
+        // coarser one.
         if (since !== undefined && chosen.creationDates) {
           return {
             content: [
@@ -1843,10 +1603,8 @@ const createServer = async (
             "before concluding a field, a date or a decision is missing.",
         ];
         if (not_reached > 0) {
-          // Said before the other truncations, because it is the one the
-          // caller did not ask for: `limit` is their own cap and this is the
-          // clock running out. A partial survey that does not say so is a
-          // survey the caller will read as complete.
+          // Said first: the clock ran out, unlike `limit`, which the caller
+          // set.
           caveats.push(
             `Stopped after ${sketches.length} of ${sketches.length + not_reached} pages; the ` +
               "rest are UNSURVEYED, not empty.",
@@ -1876,8 +1634,7 @@ const createServer = async (
 
   tool(
     "read_note",
-    // Both entry points carry it: an id can be remembered from earlier in a
-    // session, so read_note is not always reached through list_notes. See #99.
+    // An entry point too: an id can be remembered from earlier in a session.
     PLAYBOOK_GATE +
       "Read the text content of one OneNote page. Takes the id from list_notes. " +
       "A page too long for one answer comes back in parts, and the answer says " +
@@ -1901,10 +1658,8 @@ const createServer = async (
             "page has no page numbers, so parts are lengths of text, not " +
             "anything the page itself records.",
         ),
-      // Only where an edit can follow. The index is capped because it is paid
-      // on every read; this is the one read that pays for all of it, asked for
-      // when the part to change is among those the cap left out. It is what
-      // preview_onenote_edit's full listing did until 0019 retired it.
+      // Only where an edit can follow: the one read that pays for the whole
+      // index, for a part the cap left out.
       ...(isGranted(grants, "onenote-edit")
         ? {
           all_parts: z
@@ -1957,10 +1712,7 @@ const createServer = async (
             : "";
 
         // The manifest says what is on the page, not what it says. Nothing is
-        // fetched here: the ids are handles for a later, deliberate read. This
-        // section is the whole point of #70 — without it the text came back
-        // looking complete while a rider sat on the page unmentioned, and the
-        // page was reported as missing what it actually records.
+        // fetched: the ids are handles for a later read.
         const attached = attachments ?? [];
         const manifest = attached.length
           ? [
@@ -1980,18 +1732,10 @@ const createServer = async (
           ].join("\n")
           : "";
 
-        // The ids come back with the read that found them, so an edit does not
-        // need a discovery call of its own. They are as fresh as this answer
-        // and no fresher: a write moves them, so one carried across a write is
-        // stale, and a stale one is refused rather than applied to whatever now
-        // sits at that id.
-        // Bounded, because this is paid on every read and spent only on the
-        // reads that turn into an edit. A filled-in concert page indexes at
-        // about 3,900 characters, and a session that surveys ten pages to edit
-        // one would spend more here than the discovery call this replaced ever
-        // cost. Tables come first and are never dropped: most of a filled-in
-        // page lives in them, and a table is the one thing that cannot be
-        // edited any other way. all_parts lists everything.
+        // The ids come back with the read that found them, fresh only until the
+        // next write; a stale one is refused. Bounded, since it is paid on
+        // every read; tables first and never dropped. all_parts lists
+        // everything.
         const all = editable ?? [];
         const tables = all.filter((e) => e.kind === "table");
         const textElements = all.filter((e) => e.kind !== "table");
@@ -2230,11 +1974,8 @@ const createServer = async (
 
   tool(
     "map_gmail_attachment",
-    // Gated, and for the same reason reading is. Mapping is not a cheaper look
-    // from further away: it downloads the file and runs the extractor over all
-    // of it, then returns a summary. What differs is how much comes back, not
-    // what was opened -- and the headings it returns are text lifted from the
-    // document itself. See issue #139.
+    // Gated like reading: mapping downloads the file and extracts all of it,
+    // and its headings are text from the document.
     EVIDENCE_GATE +
       "Map an attachment on a Gmail message, using an id from read_email. " +
       ATTACHMENT_MAPPING,
@@ -2343,11 +2084,8 @@ const createServer = async (
 
   tool(
     "read_page_attachment",
-    // The permission sentence leads, and is this tool's alone. It is the
-    // opposite of read_gmail_attachment's on purpose: a file attached to a page is
-    // part of the working unit the musician already asked about, not a
-    // separate look into their mail. Gating it would make the tool ask for
-    // permission to finish reading the page it was just told to read.
+    // No permission of its own, unlike read_gmail_attachment: a page attachment
+    // is part of the working unit already asked about.
     "This needs no permission of its own. A file attached to a page is part " +
       "of that page — the musician asking about the page has already asked " +
       "about what is on it, and reading it is finishing that question rather " +
@@ -2403,14 +2141,9 @@ const createServer = async (
     },
   );
 
-  // Registered only when the user granted it at install time. Absent, not
-  // present and refusing: a tool that exists is a tool a model will try, and a
-  // refusal in a tool result reads as an obstacle to route around rather than
-  // as a boundary. See docs/decisions/0001-opt-in-calendar-writes.md.
-  //
-  // No preview tool and no confirmation token since 0009. A created event is
-  // visible and deletable by this tool, so the defence is that a wrong one is
-  // found and undone: the result carries what the preview used to show.
+  // Registered only when granted: a tool that exists is one a model will try
+  // (0001). One call since 0009: a created event is visible and deletable, and
+  // the result shows it as written.
   if (isGranted(grants, "calendar-create")) {
     tool(
       "create_calendar_event",
@@ -2487,10 +2220,7 @@ const createServer = async (
     );
   }
 
-  // Both grants, not a third one. A reschedule is exactly a create and a delete,
-  // so an install holding both has already consented to everything it does —
-  // and inventing `calendar-update` would make every hosted user re-consent for
-  // permission they already gave. Absent either grant, the tool is absent.
+  // Both grants, not a third: a reschedule is exactly a create and a delete.
   if (isGranted(grants, "calendar-create") && isGranted(grants, "calendar-delete")) {
     tool(
       "reschedule_calendar_event",
@@ -2673,13 +2403,9 @@ const createServer = async (
   }
 
   /**
-   * Creating a OneNote page: the first write to the knowledge base itself.
-   *
-   * The tool text leans on something none of the calendar tools can say — that
-   * editing and deleting are impossible rather than merely not offered. A model
-   * that believes a mistake is repairable creates more freely, so it is said
-   * plainly. No preview since 0009: a new page overwrites nothing, and the result
-   * shows the page as written and where it landed. See 0003 and 0009.
+   * Creating a OneNote page. The text says editing and deleting are impossible,
+   * not merely not offered: a model that believes a mistake is repairable
+   * creates more freely. See 0003 and 0009.
    */
   if (isGranted(grants, "onenote-create")) {
     tool(
@@ -2775,12 +2501,8 @@ const createServer = async (
                   `Created the page "${title}" in ${section_name}:\n\n${written}\n` +
                   (page_id ? `\nid: ${page_id}\n` : "") +
                   (web_url ? `\n${web_url}\n` : "") +
-                  // Said by grant, because the unconditional sentence went
-                  // false when appends shipped: a scheduled run that creates a
-                  // CL Aufgaben page and then appends to it was told it could
-                  // not, and had no id to do it with. Found on hosted after
-                  // #261. Removing it is by hand either way — Notes.Create and
-                  // CreatedByApp both cannot delete.
+                  // Said by grant: with `onenote-edit` a page this tool created
+                  // can be appended to. Removing one is by hand either way.
                   (isGranted(grants, "onenote-edit")
                     ? "\nThis tool can append to it with that id, and change it after " +
                       "showing the change first. It cannot remove it: that is done by hand in OneNote."
@@ -2796,10 +2518,8 @@ const createServer = async (
   }
 
   /**
-   * Creating a section. The same provider boundary as creating a page:
-   * `Notes.Create` cannot rename or delete a section. The notebook must come
-   * from the live list with its notebook_key, so a guessed notebook is refused
-   * before anything is written. See docs/decisions/0011-creating-sections.md.
+   * Creating a section, under `Notes.Create`: it cannot rename or delete one.
+   * The notebook must come from the live list with its notebook_key. See 0011.
    */
   if (isGranted(grants, "onenote-create-section")) {
     tool(
@@ -2857,19 +2577,10 @@ const createServer = async (
   }
 
   /**
-   * Editing a page this tool wrote.
-   *
-   * Everything the create tools lean on inverts here. There, the strongest
-   * thing the text could say was that a mistake is permanent, because a model
-   * that believes a mistake is repairable creates more freely. Here a mistake
-   * *is* repairable, and the danger runs the other way: a model that believes
-   * an edit is free will make more of them, and a replace destroys what it
-   * overwrites with only this install's own write log standing behind it.
-   *
-   * So the text below says the opposite thing plainly — that OneNote keeps no
-   * version, that the record of what was overwritten lives here and nowhere
-   * else, and that a page the musician wrote is unreachable no matter how the
-   * request is phrased. See docs/decisions/0004-onenote-page-maintenance.md.
+   * Editing a page this tool wrote. The text says plainly that OneNote keeps no
+   * version, that the record of what was overwritten lives only in this
+   * install's write log, and that a page the musician wrote is unreachable. See
+   * 0004.
    */
   if (isGranted(grants, "onenote-edit")) {
     tool(
@@ -2941,14 +2652,13 @@ const createServer = async (
     );
   }
 
-
   if (isGranted(grants, "onenote-edit")) {
     tool(
       "undo_write",
       "Reverses one write this tool made to a OneNote page, by the write id its result named " +
         "(\"Recorded as write …\"): removes a row or line it added or inserted, puts back a row it changed, " +
         "or puts back what a replace overwrote, a whole table included. " +
-        "Only while that still reads exactly as written — if Ruben has edited, ticked or removed it " +
+        "Only while that still reads exactly as written — if the musician has edited, ticked or removed it " +
         "since, it is refused and nothing changes. It removes nothing else, ever. In a conversation, " +
         "show the musician what will be undone and wait for their yes.",
       {
@@ -3067,13 +2777,8 @@ const createServer = async (
           omitted_occurrences?: number;
         }>("list_events", { query, time_min, time_max, calendar_id });
 
-        // An empty result is the one answer that gets misreported. "No events
-        // in that window" is true of the calendar that was searched and says
-        // nothing about the others, and a gig on a band or venue calendar is
-        // exactly the case — so the absence arrives with the set it was
-        // measured against rather than depending on the reader to go and ask.
-        // The description used to carry that instruction; a rule the tool can
-        // apply itself is worth more than one it asks the reader to remember.
+        // An empty result names the calendars it did not search, so the absence
+        // comes with the set it was measured against.
         if (events.length === 0) {
           const searched = calendar_id ?? "your primary calendar";
           let others = "";
@@ -3174,10 +2879,7 @@ const createServer = async (
   return server;
 };
 
-/**
- * The stdio entry point, unchanged in behaviour: one process, one user, tokens
- * from this machine. It is now the only place that knows about stdio.
- */
+/** The stdio entry point: one process, one user, tokens from this machine. */
 const runServer = async (grants: readonly WriteCapability[] = []): Promise<void> => {
   const server = await createServer(localCall, grants);
   await server.connect(new StdioServerTransport());

@@ -1,16 +1,8 @@
 /**
- * What a connection's age means, and what to say about it.
- *
- * Split out and pure because it is a decision rather than an integration: the
- * refresh failure in oauth.ts and the report in connect.ts must not describe
- * the same connection differently, and the only way to be sure of that is for
- * both to call this. It also makes the arithmetic testable against a fixed
- * clock, which is the half that is easy to get wrong and hard to notice.
- *
- * The fact being reasoned about is #94: Google expires refresh tokens issued
- * by an app in Testing publishing status after seven days. Nothing here knows
- * that number — it arrives with the connection, from the deployment (see
- * `statedExpiry`), so this file stays true when the app is verified.
+ * What a connection's age means, and what to say about it. Pure and shared, so
+ * oauth.ts and connect.ts cannot describe one connection differently. The limit
+ * arrives with the connection (see `statedExpiry`); nothing here knows Google's
+ * seven days.
  */
 
 import type { ProviderName, StoredTokens } from './tokens.js';
@@ -36,15 +28,8 @@ export type ExpiryState =
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 /**
- * The two directions round opposite ways, because the honest answer differs.
- *
- * Time remaining rounds **up**: a connection with eleven hours left reads as
- * "1 day", never "0 days", since reporting zero days left on something that
- * still works teaches someone to ignore the line.
- *
- * Time elapsed rounds **down**: something that lapsed two days and three hours
- * ago is "2 days ago", not "3". Overstating how long a connection has been
- * dead is a small lie in the one place the user is checking the facts.
+ * Time remaining rounds up (eleven hours left is "1 day", never "0 days"); time
+ * elapsed rounds down.
  */
 const daysLeftFrom = (from: number, to: number): number => Math.max(1, Math.ceil((to - from) / DAY_MS));
 const daysSince = (from: number, to: number): number => Math.floor((to - from) / DAY_MS);
@@ -54,9 +39,8 @@ export const expiryState = (tokens: StoredTokens, now: Date = new Date()): Expir
   if (expiresAt === undefined) return { kind: 'unlimited' };
 
   const at = Date.parse(expiresAt);
-  // A stored date that will not parse is treated as no limit rather than as
-  // an expiry. A connection wrongly declared dead is worse than one whose
-  // warning is missing: the second still works.
+  // An unparseable date is treated as no limit: a connection wrongly declared
+  // dead is worse than a missing warning.
   if (Number.isNaN(at)) return { kind: 'unlimited' };
 
   const ms = now.getTime();
@@ -66,11 +50,7 @@ export const expiryState = (tokens: StoredTokens, now: Date = new Date()): Expir
 };
 
 /**
- * The line `status` prints, or nothing when there is nothing to say.
- *
- * Silent while the limit is comfortably far off. A warning shown every single
- * day is read as decoration by the third day, and the whole point of this is to
- * be believed on the day it matters.
+ * The line `status` prints, or nothing while the limit is comfortably far off.
  */
 export const expiryNotice = (
   provider: ProviderName,
@@ -95,13 +75,7 @@ export const expiryNotice = (
   return undefined;
 };
 
-/**
- * What to say at the end of a successful connect.
- *
- * Said here rather than discovered later, which is the entire complaint in #94:
- * the connection simply stopped, the error advised a reconnect, the advice was
- * right, and the cause stayed invisible for as long as anyone cared to look.
- */
+/** What to say at the end of a successful connect. */
 export const expiryAtConnect = (
   provider: ProviderName,
   expiresAt: string | undefined,
@@ -120,14 +94,9 @@ export const expiryAtConnect = (
 };
 
 /**
- * Why a refresh was rejected, inferred from the connection's own age.
- *
- * The provider cannot tell us: Google answers `invalid_grant` with "Token has
- * been expired or revoked" whether it lapsed on schedule or someone withdrew
- * the app in their account settings. Those are opposite situations — one is
- * expected and one is worth investigating — so the distinction is drawn here,
- * from the expiry the connection recorded, and worded as the inference it is.
- * Nothing below claims the provider said any of it.
+ * Why a refresh was rejected, inferred from the connection's recorded expiry.
+ * Google answers `invalid_grant` the same whether a token lapsed or was
+ * revoked, so this is worded as an inference.
  */
 export const explainRefreshFailure = (
   provider: ProviderName,

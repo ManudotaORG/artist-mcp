@@ -10,11 +10,8 @@ const argv = process.argv.slice(2);
 
 /**
  * Pull an option and its value out of the arguments wherever they appear.
- *
- * Removing them before the positional arguments are read keeps each command's
- * own shape intact. Returns `undefined` when absent, and `''` when the flag was
- * given with no value — which `init --editable` reads as "the default
- * directory", so `--editable` alone is a complete instruction.
+ * `undefined` when absent, `''` when given with no value (`--editable` alone
+ * means the default directory).
  */
 const takeOption = (name: string): string | undefined => {
   const index = argv.indexOf(name);
@@ -39,25 +36,16 @@ try {
   // server reads back; `--editable` is the install-time flag a person types.
   const agentsDir = takeOption('--agents');
   const editableDir = takeOption('--editable');
-  // Parsed here, inside the error handler, so an unknown capability is a
-  // one-line user error rather than a stack trace. Refused by name: a typo that
-  // silently granted nothing would be diagnosed as a missing tool.
-  //
-  // `takeOption` takes the next token as the value, so `--allow-writes status`
-  // eats the command and reports the command as an unknown capability, which
-  // sends someone reading it to entirely the wrong place. A command name is
-  // never a capability, so it is handed back and the flag is left empty — which
-  // is itself refused, with the message that fits what happened.
+  // Parsed inside the error handler, so an unknown capability is a one-line
+  // error. A command name after `--allow-writes` is handed back, leaving the
+  // flag empty, which is refused with the right message.
   let writes = takeOption('--allow-writes');
   if (writes !== undefined && COMMANDS.includes(writes)) {
     argv.unshift(writes);
     writes = '';
   }
-  // The same Windows mangling in its other shape. Depending on the shell, a
-  // comma-separated value arrives either as one string with spaces — handled in
-  // parseGrants — or split across separate arguments, where `takeOption` takes
-  // only the first and the rest would be read as a command. Capability names
-  // are a closed set, so absorbing any that follow is unambiguous.
+  // On Windows a comma list may arrive split across arguments: capability names
+  // are a closed set, so the ones that follow are absorbed.
   if (writes !== undefined && writes !== '') {
     while (argv.length > 0 && isWriteCapability(argv[0])) {
       writes += `,${argv.shift()}`;
@@ -68,9 +56,7 @@ try {
 
   switch (mode) {
     case undefined:
-      // Claude Desktop spawns this with whatever args `init` wrote, which is the
-      // only way the server learns where a user's playbooks live: there is no
-      // cwd here worth trusting.
+      // The only way the server learns where a user's playbooks live.
       setLocalAgentRoot(agentsDir || undefined);
       // Handed in, not stashed. An ungranted write tool is never built, rather
       // than built and refusing.
@@ -126,9 +112,9 @@ try {
           '                       somewhere you can edit them, and add your own\n' +
           '                       (default ~/artist-mcp)\n' +
           '  artist-mcp init --allow-writes calendar-create\n' +
-          '                       let this install add single calendar events,\n' +
-          '                       after showing you each one. Everything else,\n' +
-          '                       including all of OneNote, stays read-only.\n' +
+          '                       let this install add single calendar events.\n' +
+          '                       Everything else, including all of OneNote,\n' +
+          '                       stays read-only.\n' +
           '                       Reconnect Google afterwards to grant the scope\n' +
           '  artist-mcp connect [microsoft|google]\n' +
           '                       sign in to a provider in your browser\n' +

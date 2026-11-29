@@ -1,8 +1,4 @@
-/**
- * Reversing one write this tool made to a OneNote page (0018 step 3). Split out
- * of `onenote-patch.ts` (0019 step 0); it reads with the editing core and the
- * task-row module beside it, and changes nothing either of them guarantees.
- */
+/** Reversing one write this tool made to a OneNote page (0018, 0019). */
 
 import { randomUUID } from 'node:crypto';
 import { onenotePageContent, onenotePatchPage } from './api.js';
@@ -21,11 +17,8 @@ import {
 } from './onenote-patch.js';
 import { asWritten, pageTables, rowFacts, uncarried } from './onenote-rows.js';
 
-// ---------------------------------------------------------------------------
-// undo_write: one write this tool made to a OneNote page, reversed at the
-// smallest unit — a row, a line, an element — and only while what it wrote
-// still reads exactly as written. 0018 step 3, and 0019 step 3 for inserts and
-// replaces.
+// undo_write: one write reversed at the smallest unit (a row, a line, an
+// element), only while what it wrote still reads exactly as written.
 
 /** Reads this install's own write log: the file locally, the user's rows hosted. */
 export type ReadWriteLog = (query: { writeId?: string; since?: string; limit?: number }) => Promise<WrittenRecord[]>;
@@ -60,8 +53,7 @@ type Found = { table: string; ordinal: number; rows: string[]; index: number };
 
 /**
  * The one row that still reads as `cells`, ticked or not as `done` says. None
- * and several are both refusals: none means it was edited, removed, or never
- * landed, and several means the tool cannot tell which one it wrote.
+ * and several are both refusals.
  */
 const findRow = (html: string, header: string[], cells: string[], done: boolean, what: string): Found => {
   const found: Found[] = [];
@@ -123,11 +115,9 @@ const reading = (html: string, text: string): number => {
 type Placed = { id: string; element: string; shown: string };
 
 /**
- * The one element on the page that still reads as `written`, found by content:
- * generated ids move after any page update, so the id a write targeted cannot
- * be what an undo looks for (0015). A paragraph or heading outside any table is
- * matched by its text and its to-do tag; a table by its rows, cell by cell.
- * None and several are both refusals, for the reasons `findRow` gives.
+ * The one element that still reads as `written`, found by content, since
+ * generated ids move after any update. Paragraphs and headings by text and
+ * to-do tag; tables by their rows. None and several are refusals.
  */
 const findWritten = (html: string, written: string, what: string): Placed => {
   const tag = rootTag(written) ?? '';
@@ -172,11 +162,9 @@ const findWritten = (html: string, written: string, what: string): Placed => {
 };
 
 /**
- * A pre-image put back into markup OneNote accepts: generated ids and
- * `data-id`s stripped, since they name the element as it was and not as it will
- * be, and a table normalised as `append_row` writes one. Null when what remains
- * is something this tool would refuse to write — then the undo refuses too and
- * shows what stood there, for a person to put back.
+ * A pre-image put back into markup OneNote accepts: ids stripped and a table
+ * normalised. Null when what remains would be refused; the undo then shows what
+ * stood there for a person to put back.
  */
 const restorable = (preImage: string): string | null => {
   try {
@@ -188,10 +176,8 @@ const restorable = (preImage: string): string | null => {
 };
 
 /**
- * Reverse one write this tool made, by its write_id. A row it added is
- * removed, a row it changed is put back, a line it appended is removed — each
- * only while it still reads exactly as written, which is what keeps an edit
- * Ruben made in between from being destroyed by an undo.
+ * Reverse one write this tool made, by its write_id, only while it still reads
+ * as written, so an edit the musician made in between is never destroyed.
  */
 export async function undoWrite(
   token: string,
@@ -335,11 +321,8 @@ export async function undoWrite(
   }
 
   if (original.operation === 'replace_onenote_element') {
-    // Found by what the replace wrote, and put back from the pre-image recorded
-    // before it. A table goes back whole, only while every row still reads as
-    // the replace left it: an edit the musician made anywhere in it since makes
-    // the undo refuse, which is coarser than a row undo and the reason task
-    // tables are changed with append_row and update_row instead.
+    // Found by what the replace wrote, put back from the pre-image. A table
+    // goes back whole, only while every row still reads as the replace left it.
     const written = original.wrote ?? '';
     const was = original.pre_image ?? '';
     if (written === '' || was === '') {

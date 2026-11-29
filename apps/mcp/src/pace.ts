@@ -1,40 +1,13 @@
 /**
- * Keeping OneNote requests under Microsoft's per-minute limit, per user.
+ * Keeps OneNote requests under Microsoft's per-minute limit (120 a minute and
+ * 400 an hour per app per user, each request in a `$batch` counted). A request
+ * that would exceed the budget waits for a slot.
  *
- * OneNote allows 120 requests a minute and 400 an hour per app per user, and
- * counts every request inside a `$batch` on its own. The September fix capped
- * how many requests one tool call has in flight (`FANOUT_LIMIT`), which bounds
- * concurrency and not rate: four at a time against pages answering in about
- * 1.7 s is roughly 140 a minute. Measured on 2026-11-21, a sweep of 221 pages ran
- * at about 127 a minute and drew 429s — and every refused request counts against
- * the same limit, so a refusal is paid for twice.
- *
- * So requests are counted as they are sent, over a sliding minute, and a request
- * that would exceed the budget waits for a slot instead of being refused by
- * Microsoft.
- *
- * Per user, never per process. One stdio process serves one user, but the hosted
- * route serves many from one process, and a shared counter would let one user's
- * survey slow another's read — the same trap `CLAUDE.md` describes for write
- * grants, which is why those are a parameter rather than state.
- *
- * So the key is the user, passed in by whoever knows it: the dispatcher binds
- * each access token it resolves to a pacing key (`bindPaceKey`), and the pacer
- * looks the key up by token. Hosted passes the user's id; a local install,
- * one user per process, gets one key per dispatcher.
- *
- * Keying on the token alone was the first version, and the live check is what
- * found it wrong: `accessTokenFor` fetches a fresh access token for every
- * operation, so each operation looked like a new user and a 60-second window
- * reached 133 requests with the pacer in place. The unit tests had passed
- * because they reused one token string. A token with no bound key still falls
- * back to its own hash, which can only ever under-count, never mix two users.
- *
- * Approximate on hosted, exact locally. Serverless instances do not share
- * memory, so two instances serving one user each count only their own requests.
- * Local is one process and counts everything. The hourly 400 is not paced here
- * at all: waiting out an hour is not something a tool call can do, and the
- * existing 429 message already names both limits.
+ * Per user, never per process: the hosted route serves many users from one
+ * process. The dispatcher binds each access token to a pacing key
+ * (`bindPaceKey`); a token with no key falls back to its own hash, which can
+ * only under-count. Approximate on hosted, since serverless instances do not
+ * share memory. The hourly limit is not paced.
  */
 
 import { createHash } from 'node:crypto';
@@ -45,12 +18,7 @@ export const ONENOTE_PER_MINUTE = 100;
 const WINDOW_MS = 60_000;
 
 /**
- * Past this, saying so beats waiting.
- *
- * The same ceiling as the throttle budget in `api.ts`, for the same reason: the
- * hosted route dies at sixty seconds, and `map_notes` starts a page as late as
- * its forty-five second deadline, so a wait longer than this can turn a partial
- * answer into no answer at all.
+ * Past this, saying so beats waiting: the hosted route dies at sixty seconds.
  */
 export const MAX_PACE_WAIT_MS = 8_000;
 
@@ -118,8 +86,7 @@ export const createPacer = ({
     }
   };
 
-  // Bounded memory on a long-lived hosted process: a token that has gone quiet
-  // for a whole window holds nothing worth keeping.
+  // Bounded memory on a long-lived hosted process.
   const prune = () => {
     const at = now();
     for (const [key, stamps] of windows) {
@@ -141,10 +108,8 @@ export const createPacer = ({
 };
 
 /**
- * The pacer every OneNote request goes through.
- *
- * `ARTIST_MCP_ONENOTE_PER_MINUTE` overrides the budget, for an account that
- * shares the app with something else or for a test that needs a small number.
+ * The pacer every OneNote request goes through. `ARTIST_MCP_ONENOTE_PER_MINUTE`
+ * overrides the budget.
  */
 const defaultPacer = createPacer({
   limit: Number(process.env.ARTIST_MCP_ONENOTE_PER_MINUTE) || ONENOTE_PER_MINUTE,

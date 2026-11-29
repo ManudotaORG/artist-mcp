@@ -11,13 +11,8 @@ const PACKAGE = "@manudota/artist-mcp";
 const LOCAL_ENTRY = fileURLToPath(new URL("./index.js", import.meta.url));
 
 /**
- * Register the dist-tag this copy came from, not a bare package name.
- *
- * `npx @manudota/artist-mcp@staging init` runs the staging build, so it
- * verifies the key against staging — but writing an untagged spec meant the
- * installed entry resolved to `latest` and called production on every restart.
- * The install then failed as "Invalid connection key", blaming the one thing
- * that was correct.
+ * Register the dist-tag this copy came from, so a staging install keeps running
+ * staging.
  */
 const packageSpec = (version: string = packageVersion): string =>
   isStagingVersion(version) ? `${PACKAGE}@staging` : PACKAGE;
@@ -25,28 +20,20 @@ const packageSpec = (version: string = packageVersion): string =>
 type InitOptions = {
   local?: boolean;
   /**
-   * Writes this install may perform. Recorded in the entry's args so that the
-   * grant is visible where a user will look, and so the server it spawns learns
-   * it the same way it learns the playbook directory.
+   * Writes this install may perform, recorded in the entry's args where the
+   * user will look.
    */
   grants?: readonly WriteCapability[];
   /**
-   * Install the editable pack in this directory instead of running the shipped,
-   * checksummed one.
-   *
-   * There are two installs and no middle setting. The alternative was letting a
-   * user mark playbooks editable one at a time, which made them track which
-   * files were theirs and which were still the package's — bookkeeping the tool
-   * should do. An empty string means "editable, in the default directory".
+   * Install the editable pack in this directory instead of the shipped,
+   * checksummed one. An empty string means the default directory.
    */
   editableDir?: string;
 };
 
 /**
- * No `env` any more. The entry carried ARTIST_MCP_KEY in plaintext inside
- * claude_desktop_config.json, a file with no particular protection that other
- * tools read and back up. Credentials now live in the token store this package
- * owns, so the config holds nothing worth stealing.
+ * No `env`: credentials live in the token store, so the config holds nothing
+ * worth stealing.
  */
 type ServerEntry = {
   command: string;
@@ -54,13 +41,8 @@ type ServerEntry = {
 };
 
 /**
- * The playbook directory goes in the entry's own args, not in `env` and not in a
- * file this package hides somewhere.
- *
- * Claude Desktop spawns the server with no cwd worth trusting, so the path
- * cannot be discovered at runtime — it has to be recorded at install time. Args
- * keep it where a user will actually find it: reading the entry tells you this
- * machine is running the user's own rules rather than the shipped ones.
+ * The playbook directory goes in the entry's args: Claude Desktop spawns the
+ * server with no cwd worth trusting.
  */
 const createServerEntry = ({
   local = false,
@@ -90,13 +72,8 @@ const createServerEntry = ({
 };
 
 /**
- * Register the Claude Desktop entry.
- *
- * There is no key to paste any more, so this no longer asks for anything or
- * calls anything to check it. What it can still get wrong is finishing silently
- * on a machine with no connection, which would surface later as every tool
- * failing inside Claude — so it says plainly which providers are connected and
- * names the command for the ones that are not.
+ * Register the Claude Desktop entry, and say which providers are connected and
+ * how to connect the rest.
  */
 export const runInit = async ({
   local = false,

@@ -1,9 +1,7 @@
 /**
  * Task rows on a page this tool created: added by the server (0017), changed
- * one row at a time (0018). Split out of `onenote-patch.ts` (0019 step 0),
- * whose element-editing core every function here builds on; nothing in that
- * file's reasoning about pre-images and generated ids is repeated here, and all
- * of it applies.
+ * one row at a time (0018). Builds on the editing core in `onenote-patch.ts`,
+ * whose rules all apply.
  */
 
 import { randomUUID } from 'node:crypto';
@@ -35,10 +33,8 @@ const MAX_NEW_ROWS = 12;
 const TASK_COLUMN = /^(aufgaben?|tasks?|to-?dos?)$/i;
 
 /**
- * What a task table may hold for the server to carry it: text and tags, the
- * owner's rule for CL Aufgaben tables, and exactly what the round trip tested.
- * An allowlist rather than a list of dangers, because a list of dangers can only
- * name what is already known to break.
+ * What a task table may hold for the server to carry it: text and tags, as the
+ * round trip tested. An allowlist, not a list of dangers.
  */
 const CARRIED_TAGS = new Set(['table', 'tbody', 'tr', 'td', 'th', 'p', 'span', 'br', 'a', 'b', 'i', 'u', 'strong', 'em']);
 const CARRIED_ATTRIBUTES = new Set(['id', 'data-id', 'style', 'href', 'data-tag', 'lang', 'border']);
@@ -66,13 +62,10 @@ export const uncarried = (table: string): string | null => {
 };
 
 /**
- * The table as read, put back into the form OneNote accepts.
- *
- * Found by the round trip in 0017, every one of these silently: OneNote returns
- * a to-do tag on a <span> in the cell and accepts one only on a <p> — sent back
- * as read, every tag in the table is dropped, the ticks included; it returns a
- * CSS border and honours only the attribute; and it keeps a sent id as a
- * data-id, so ids sent back pile up with every append.
+ * The table as read, put back into the form OneNote accepts. OneNote returns a
+ * to-do tag on a <span> and accepts one only on a <p>; returns a CSS border and
+ * honours only the attribute; and keeps a sent id as a data-id. Sent back as
+ * read, every tick would be lost.
  */
 export const asWritten = (table: string): string => {
   let out = '';
@@ -147,11 +140,9 @@ const houseCell = (text: string, task: boolean): string =>
   `<td style="border:1px solid #A3A3A3;padding:4px"><p${task ? ' data-tag="to-do"' : ''}>${escapeXml(text.trim()).replace(/\n/g, '<br/>')}</p></td>`;
 
 /**
- * A task table read for a server-built change: the page as it stands (its ETag
- * goes out as If-Match), the table, its rows and header, and its task column —
- * or a refusal, writing nothing, where the table is not one the server can
- * carry. Shared by append_row and update_row, so both refuse the same tables
- * for the same reasons.
+ * A task table read for a server-built change: the page (its ETag goes out as
+ * If-Match), the table, its rows, header and task column, or a refusal. Shared
+ * by append_row and update_row.
  */
 const readTaskTable = async (token: string, pageId: string, tableId: string, otherwise: string) => {
   const before = await onenotePageContent(pageId, token);
@@ -178,13 +169,9 @@ const readTaskTable = async (token: string, pageId: string, tableId: string, oth
 };
 
 /**
- * Add rows to the end of a task table: the server reads the table, carries every
- * existing row across as OneNote returned it, adds the new ones, writes with
- * If-Match, and reads the page back to check every existing row survived.
- *
- * The model writes no existing cell, which is what puts this on the one-call
- * side of 0009's rule, and the read-back proves it on every write rather than
- * once on a scratch page.
+ * Add rows to the end of a task table. The server carries every existing row
+ * across as OneNote returned it, writes with If-Match, and reads back to check
+ * every existing row survived; the model writes no existing cell.
  */
 export async function appendRows(token: string, params: Record<string, unknown>, record: RecordWrite) {
   const pageId = params.page_id;
@@ -346,8 +333,7 @@ const rowChangeFrom = (params: Record<string, unknown>): RowChange => {
 
 /**
  * The change resolved against the table as it is now: which row, what it says,
- * and the row as it will be written. Shared by the preview and the write, so
- * the two cannot drift, and the token is bound to what this returns.
+ * and the row as it will be written.
  */
 const resolveRowChange = (
   table: string,
@@ -356,12 +342,8 @@ const resolveRowChange = (
   taskAt: number,
   change: RowChange,
 ) => {
-  // A row matches by the task text as tasks mode reads it — the one the
-  // musician, the snapshot (0020) and map_notes all show — when its task cell
-  // holds exactly that one task. The whole cell's text is still accepted, as
-  // before, for a caller that copied it from read_note. Two text functions
-  // used to decide this alone, and a cell with a note under its task on a
-  // second line matched under neither name tasks mode gave it (0023).
+  // A row matches by the task text as tasks mode reads it, when its task cell
+  // holds exactly that task; the whole cell's text is accepted too.
   const matchesTask = (row: string): boolean => {
     if (taskTextOf(row, taskAt) === change.match) return true;
     const lines = taggedLines(childElements(row, 'td|th')[taskAt] ?? '');
@@ -386,10 +368,8 @@ const resolveRowChange = (
 
   const byName = new Map(header.map((name, at) => [name.toLowerCase(), at]));
 
-  // policy:tasks: the status cell follows the tag, in the same change — never
-  // a tick beside a cell still saying OFFEN. Applied here rather than only
-  // stated there, because an unattended tick (0018 step 4) has nobody to
-  // notice, and this fires only on the calls it is about.
+  // policy:tasks: the status cell follows the tag in the same change, applied
+  // here because an unattended tick has nobody to notice.
   const statusAt = header.findIndex((name) => /^status$/i.test(name.trim()));
   if (change.done !== null && statusAt >= 0) {
     const given = Object.keys(change.set).some((name) => name.trim().toLowerCase() === header[statusAt].toLowerCase());
@@ -471,10 +451,9 @@ const rowCallFrom = (params: Record<string, unknown>) => {
 };
 
 /**
- * Change one task row: read the table, find the row by its task text, apply
- * the tick or the cells to that row alone, record the table and the row as
- * they were before writing, write with If-Match, and read back to check that
- * every other row is unchanged and this one says what was set.
+ * Change one task row: find it by its task text, change that row alone, record
+ * the table and the row before writing, write with If-Match, and read back to
+ * check every other row is unchanged.
  */
 export async function updateRow(token: string, params: Record<string, unknown>, record: RecordWrite) {
   const { pageId, tableId, change } = rowCallFrom(params);
@@ -486,16 +465,11 @@ export async function updateRow(token: string, params: Record<string, unknown>, 
   const { before, table, ordinal, rows, header, taskAt } = await readTaskTable(token, pageId, tableId, '');
   const resolved = resolveRowChange(table, rows, header, taskAt, change);
 
-  // No token since undo_write was verified on hosted (0018): a wrong tick or
-  // date is reversed by its write id, so 0009's rule puts this on the one-call
-  // side. What stands between a change and Ruben's edits is If-Match on the
-  // read just made, and the read-back below. A preview is still available, and
-  // in a conversation policy:patch still has the change shown first; in an
-  // automation it is not allowed at all until 0018's step 4.
-  // The table as OneNote accepts it, with this one row replaced.
-  // Swapped by position, not by searching for its markup, so the row changed
-  // is the row resolved — and refused outright if the table does not split
-  // into the rows it was read as.
+  // One call: a wrong tick or date is reversed by its write id (0018). What
+  // protects the musician's own edits is If-Match on the read just made, and
+  // the read-back. The row is swapped by position, so the row changed is the
+  // row resolved, and the write is refused if the table does not split into the
+  // rows it was read as.
   const translated = asWritten(table);
   const translatedRows = childElements(translated, 'tr');
   if (translatedRows.length !== rows.length) {
@@ -525,11 +499,8 @@ export async function updateRow(token: string, params: Record<string, unknown>, 
   await onenotePatchPage(pageId, [replaceCommand(tableId, content)], token, before.etag);
   await record({ ...entry, status: 'done' });
 
-  // Read back: every other row unchanged, and this one as set.
-  // Other rows are compared read against read. The changed row is compared
-  // cell by cell, because what was written and what OneNote reads back differ
-  // in shape — a <p> in the cell as written, a run of text as read — and run
-  // together as one string they never match.
+  // Read back: other rows compared read against read; the changed row cell by
+  // cell, since what is written and what is read back differ in shape.
   const oldRows = rows.map(rowFacts);
   const cellsOf = (r: string) => childElements(r, 'td|th').map((c) => asText(c).replace(/\s+/g, ' ').trim());
   const expectedCells = JSON.stringify(cellsOf(resolved.rebuilt));

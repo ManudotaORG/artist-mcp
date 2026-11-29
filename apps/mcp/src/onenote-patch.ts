@@ -1,32 +1,17 @@
 /**
- * Editing a page this tool created, and only such a page.
+ * Editing a page this tool created. Ownership is Microsoft's to enforce:
+ * `Notes.ReadWrite.CreatedByApp` refuses a page the musician wrote (401 40003).
+ * What is here is what makes a replace permissible: **it may not proceed unless
+ * the content it destroys has been captured first.** OneNote keeps no version
+ * and no recycle bin. See 0004.
  *
- * Like `onenote-write.ts`, there is no ownership boundary in this file, and for
- * the same reason: `Notes.ReadWrite.CreatedByApp` refuses a page the musician
- * wrote before our code is consulted — verified as `401 40003` against a real
- * notebook. What *is* here is the machinery that makes a replace permissible at
- * all, which is a different question and ours to get right. See
- * docs/decisions/0004-onenote-page-maintenance.md.
- *
- * The rule that record rests on: **a replace may not proceed unless the content
- * it is about to destroy has been captured first.** OneNote keeps no version and
- * no recycle bin, so the pre-image is the only undo that exists. It is not a
- * feature attached to replacing; it is the reason replacing is allowed.
- *
- * Three facts about Graph's patch API are encoded below rather than remembered,
- * because two probe runs concluded the opposite of the truth from them:
- *
- *   1. A `data-id` target must carry a `#`. Without it the target does not
- *      resolve and Graph answers `20134`, which reads like "this element cannot
- *      be edited" and means "there is no such target".
- *   2. `20138` is the *other* thing — the element resolved and does not support
- *      that action. A paragraph returns it for `append` and always will, which
- *      is documented behaviour and not a sign anything is wrong.
- *   3. Replace requires the **generated** id, never a `data-id`, for everything
- *      except the title and images inside a div. Generated ids are returned only
- *      with `includeIDs=true`, and Microsoft warns they "might change after a
- *      page update" — so they are read immediately before the command that uses
- *      them, never carried across a write.
+ * Three facts about Graph's patch API: 1. A `data-id` target must carry a `#`;
+ * without it Graph answers 20134, "no such target". 2. 20138 means the element
+ * resolved and does not support that action (a paragraph always refuses
+ * `append`). 3. Replace requires the generated id, except for the title and
+ * images in a div. Generated ids come only with `includeIDs=true` and may
+ * change after any update, so they are read right before the command that uses
+ * them.
  */
 
 import { onenotePageContent, onenotePatchPage } from './api.js';
@@ -38,13 +23,9 @@ import { appendRows, updateRow } from './onenote-rows.js';
 export const failure = (message: string): GraphError => new GraphError(message, false);
 
 /**
- * A generated id as Graph emits it: `p:{guid}{40}`, and for a div nested in a
- * div, the doubled `div:{guid}{42}:{guid}{45}`.
- *
- * Shape-checked because it is concatenated into a JSON command that Graph acts
- * on, and because it is the one value here that decides what gets destroyed. A
- * caller that has invented an id, or kept one across a write, should be refused
- * rather than allowed to overwrite whatever that id now points at.
+ * A generated id as Graph emits it: `p:{guid}{40}`, or
+ * `div:{guid}{42}:{guid}{45}` for a nested div. Shape-checked: it is
+ * concatenated into a command and decides what is destroyed.
  */
 const GENERATED_ID =
   /^(?:p|div|ol|ul|li|table|img|object|h[1-6]):\{[0-9a-fA-F-]{36}\}\{\d+\}(?::\{[0-9a-fA-F-]{36}\}\{\d+\})?$/;
@@ -59,12 +40,9 @@ export type PageTargets = {
 };
 
 /**
- * What the page currently offers as targets.
- *
- * Read from the output of `GET .../content?includeIDs=true`. Both attributes
- * are collected because they are not interchangeable: `data-id` is ours and
- * survives a round trip, `id` is Graph's and moves. A caller wanting to replace
- * needs the second even when it labelled the element with the first.
+ * What the page offers as targets, from `GET .../content?includeIDs=true`.
+ * `data-id` is ours and survives a round trip; `id` is Graph's and moves, and a
+ * replace needs it.
  */
 export const readTargets = (html: string): PageTargets => ({
   dataIds: [...html.matchAll(/\sdata-id="([^"]+)"/g)].map((m) => m[1]),
@@ -74,13 +52,9 @@ export const readTargets = (html: string): PageTargets => ({
 });
 
 /**
- * Cut one element, with its children, out of the page HTML.
- *
- * Depth-counted rather than matched with a lazy regex. A non-greedy match to
- * the first closing tag returns a fragment whenever the target has children,
- * and a fragment restores as silent truncation — which is the precise failure
- * a pre-image exists to prevent. Returns undefined rather than guessing when
- * the markup does not balance.
+ * Cut one element, with its children, out of the page HTML. Depth-counted: a
+ * lazy match returns a fragment whenever the target has children. Undefined
+ * when the markup does not balance.
  */
 export const extractElement = (
   html: string,
@@ -108,12 +82,8 @@ export const extractElement = (
 };
 
 /**
- * The content a replace is about to destroy, or a refusal.
- *
- * Throws rather than returning undefined, because every caller must treat a
- * failed capture as a reason not to write. Making that the return type would
- * let a caller carry on with `?? ''` and destroy a paragraph with nothing held
- * back, which is exactly the outcome 0004 forbids.
+ * The content a replace is about to destroy. Throws rather than returning
+ * undefined, so no caller can carry on with nothing held back.
  */
 export const preImage = (html: string, generatedId: string): string => {
   if (!isGeneratedId(generatedId)) {
@@ -145,11 +115,8 @@ export type PatchCommand = {
 };
 
 /**
- * Append to a container.
- *
- * `body` and `title` are keywords and take no prefix; everything else appended
- * to is addressed by `data-id`, which does. Getting this wrong is not a visible
- * error — it is a `20134` that reads as though the element were uneditable.
+ * Append to a container. `body` and `title` are keywords; anything else is
+ * addressed by `data-id` with a `#`.
  */
 export const appendCommand = (target: string, contentHtml: string): PatchCommand => {
   if (target === 'title') {
@@ -164,12 +131,8 @@ export const appendCommand = (target: string, contentHtml: string): PatchCommand
 };
 
 /**
- * Replace one element, named by its generated id.
- *
- * `data-id` is refused rather than translated. Graph accepts a `data-id` for a
- * replace on images and objects only, and silently doing the wrong thing for
- * every other element would mean a command that looks right and either fails
- * confusingly or hits something other than what was meant.
+ * Replace one element, named by its generated id. A `data-id` is refused: Graph
+ * accepts one for a replace on images and objects only.
  */
 export const replaceCommand = (generatedId: string, contentHtml: string): PatchCommand => {
   if (!isGeneratedId(generatedId)) {
@@ -183,17 +146,8 @@ export const replaceCommand = (generatedId: string, contentHtml: string): PatchC
 };
 
 /**
- * Put a new element beside an existing one.
- *
- * Graph lists `insert` for a `table` with a `position` of `before` or `after`,
- * and this is the only way a new block reaches the middle of a page: `append`
- * can only reach the end of the body, so without a sibling insert a section
- * added to a template lands after everything, which for these pages is after
- * the signature block rather than where it belongs.
- *
- * The anchor is named by its generated id for the same reason a replace is —
- * `data-id` targets resolve for `append` and not for this, and the failure is
- * a `20134` that reads as though the element could not be edited.
+ * Put a new element beside an existing one: the only way to reach the middle of
+ * a page, since `append` reaches only the end. The anchor is its generated id.
  */
 export const insertCommand = (
   generatedId: string,
@@ -211,9 +165,8 @@ export const insertCommand = (
 };
 
 /**
- * XHTML entities, as in onenote-write.ts and for the same reason: a model
- * composing a correction from an email is passing through text it did not
- * author, and unescaped markup would let that text decide what the page says.
+ * XHTML entities: text composed from mail must not decide what the page's
+ * markup says.
  */
 export const escapeXml = (value: string): string =>
   value
@@ -224,12 +177,7 @@ export const escapeXml = (value: string): string =>
     .replace(/'/g, '&apos;');
 
 /**
- * Plain text as a single paragraph, which is what replaces a paragraph.
- *
- * A replace must yield an element of a kind the target supports, so this is
- * deliberately not general: one `<p>`, with line breaks preserved and nothing
- * else interpreted. Anything richer is a different operation and should be
- * decided rather than smuggled in through the content string.
+ * Plain text as one `<p>`, line breaks preserved and nothing else interpreted.
  */
 export const paragraph = (text: string): string => {
   const trimmed = text.trim();
@@ -238,19 +186,10 @@ export const paragraph = (text: string): string => {
 };
 
 /**
- * The markup a caller may send, and nothing else.
- *
- * A table cannot be written as plain text — that is the whole reason this
- * exists — so the escaping that protects `paragraph()` is not available here,
- * and something else has to stand in its place. What stands in its place is
- * refusal: every tag, every attribute and every style is checked against these
- * sets, and anything outside them stops the write rather than being quietly
- * stripped.
- *
- * Refusal rather than sanitising, because the two fail in opposite directions.
- * A stripped attribute produces a page that was written and is subtly not what
- * was previewed; a refusal produces no page change at all. OneNote keeps no
- * version and no bin, so the second is recoverable and the first is not.
+ * The markup a caller may send. Every tag, attribute and style is checked
+ * against these sets, and anything outside them refuses the write rather than
+ * being stripped: a stripped attribute writes a page that is subtly not what
+ * was asked for.
  */
 const ALLOWED_TAGS = new Set([
   'table',
@@ -292,37 +231,21 @@ const ATTRS_BY_TAG: Record<string, Set<string>> = {
   td: new Set(['colspan', 'rowspan', 'align', 'valign', 'width']),
   th: new Set(['colspan', 'rowspan', 'align', 'valign', 'width']),
   a: new Set(['href']),
-  // A checkbox is a `data-tag` on the paragraph, so without this a task can be
-  // read and never written: `htmlToText` has rendered these as `[ ]` and `[x]`
-  // since before anything could write, and a patch carrying one was refused.
-  // Per-tag rather than global, because a tag on a table cell or a heading is
-  // not a task and OneNote renders it somewhere nobody asked for a checkbox.
+  // A checkbox is a `data-tag` on a paragraph. Per tag: a tag on a cell or
+  // heading renders a checkbox nobody asked for.
   p: new Set(['data-tag']),
   li: new Set(['data-tag']),
 };
 
 /**
- * The only `data-tag` values this tool will write.
- *
- * OneNote defines dozens — `important`, `question`, `remember-for-later` and
- * the rest — and every one of them is a claim about the line it marks. These
- * two are the only ones with an agreed meaning here: a task, and a task that is
- * done. Anything else is a model deciding that something is important, which is
- * exactly the kind of judgement that must not arrive as page markup.
- *
- * Narrow on purpose, and cheap to widen if a use turns up that is really asked
- * for rather than merely available.
+ * The only `data-tag` values written: a task and a done task. Any other tag is
+ * a judgement about the line.
  */
 export const TASK_TAGS = new Set(['to-do', 'to-do:completed']);
 
 /**
- * What may appear in a `style`, which OneNote's own tables lean on heavily for
- * borders and widths — so forbidding it outright would mean every replaced
- * table came back unstyled.
- *
- * Brackets and quotes are out, which removes `url(...)`, `expression(...)` and
- * anything that could carry a second value inside the first. Colours, widths
- * and border shorthands all survive that.
+ * What a `style` may hold. Brackets and quotes are out, which removes
+ * `url(...)` and `expression(...)`.
  */
 const SAFE_STYLE = /^[-a-zA-Z0-9 _.,:;%#/]*$/;
 
@@ -386,12 +309,8 @@ const checkAttributes = (tag: string, raw: string): void => {
 };
 
 /**
- * Well-formed, allowed, and balanced — or nothing is sent.
- *
- * Returns the markup unchanged on success. It is deliberately not a normaliser:
- * what goes to Graph is byte-for-byte what was hashed into the confirmation
- * token and shown in the preview, so there is no room for a rewrite between
- * the musician's yes and the write.
+ * Well-formed, allowed and balanced, or nothing is sent. Returns the markup
+ * unchanged: not a normaliser.
  */
 export const validateFragment = (html: string): string => {
   const trimmed = html.trim();
@@ -477,12 +396,8 @@ export const validateFragment = (html: string): string => {
 };
 
 /**
- * The tag of the single element a fragment consists of, or undefined if it is
- * not exactly one element.
- *
- * A replace must yield an element of the kind the target supports: a table
- * replaced by two tables, or by a table and a stray paragraph, is not the
- * change that was previewed as one table.
+ * The tag of the single element a fragment consists of, or undefined: a table
+ * replaced by two tables is not one change.
  */
 export const rootTag = (html: string): string | undefined => {
   const trimmed = html.trim();
@@ -527,11 +442,10 @@ export type EditChange = {
   /** Which side of the anchor an insert lands on. Null otherwise. */
   position: 'before' | 'after' | null;
   /**
-   * What the caller read in the element a replace overwrites, or an insert sits
-   * beside: its text, or for a table its rows. Checked against the page as it
-   * is re-read just before the write, so a page that moved since it was read is
-   * a refusal rather than an overwrite (0019 step 2). Null when not given; an
-   * append has none, since it overwrites nothing and has no anchor.
+   * What the caller read in the element a replace overwrites or an insert sits
+   * beside: its text, or a table's rows. Re-checked against the page just
+   * before the write, so a page that moved is refused (0019). Null for an
+   * append.
    */
   expect: string | string[][] | null;
 };
@@ -542,12 +456,7 @@ export type EditDraft = {
   source_page: string | null;
 };
 
-/**
- * The first element of a fragment, taken whole.
- *
- * Depth-counted, like everything else here that looks at markup: the first
- * closing tag is not the end of the element whenever it has children.
- */
+/** The first element of a fragment, taken whole; depth-counted. */
 const firstElement = (
   html: string,
 ): { tag: string; attrs: string; inner: string; whole: string } | undefined => {
@@ -583,33 +492,13 @@ const attributeOf = (attrs: string, name: string): string | undefined => {
 };
 
 /**
- * What a replacement inherits from what it replaces, when it says nothing
- * itself.
- *
- * Verified against a real page rather than reasoned about, because both halves
- * of this were observed to fail silently:
- *
- *   - A bordered table replaced by a bare `<table>` comes back as
- *     `style="border:0px"`. The borders are not carried; they are removed.
- *   - A heading replaced by a bare `<p>` comes back with no `<span>` at all.
- *     On these pages a heading *is* a `<p>` holding one styled span — OneNote
- *     keeps no `h1`-`h6` — so the whole of what made it a heading is the thing
- *     that gets dropped.
- *
- * Neither shows up in a preview built from text, and neither is recoverable
- * without the pre-image. So the formatting of the element being replaced is
- * carried onto the replacement wherever the caller has not specified any, and
- * the preview says that it happened. Silent inheritance would be a change
- * nobody was shown, which is the same fault as a truncated preview.
- *
- * A caller that supplies its own styling has decided, and nothing is inherited.
- *
- * The values copied come out of the musician's own page rather than out of a
- * model, which is why they are not run back through `validateFragment` — the
- * same reasoning `scripts/copy-onenote-page.mjs` records for sending a page's
- * markup back verbatim. Only presentational attributes are copied: an `id` is
- * Graph's and a `data-id` is the author's, and duplicating either would make
- * the page address two elements the same way.
+ * What a replacement inherits from what it replaces when it specifies nothing
+ * itself. Observed on real pages: a bordered table replaced by a bare `<table>`
+ * comes back `border:0px`, and a heading (a `<p>` holding one styled span;
+ * OneNote keeps no `h1`-`h6`) replaced by a bare `<p>` loses its span. So
+ * presentational attributes are carried across, and the result says so. A
+ * caller that styles its own content has decided. Never `id` or `data-id`,
+ * which would address two elements.
  */
 const INHERITED_ATTRS = ['style', 'lang', 'align', 'width', 'border', 'cellpadding', 'cellspacing'];
 
@@ -635,19 +524,8 @@ export const inherit = (
 
   let inner = content.inner;
 
-  // A table's borders, which take more than copying its style attribute across.
-  //
-  // Observed twice, the second time by re-deriving it: a replacement carrying
-  // the original's exact `style="border:1px solid;border-collapse:collapse"`
-  // still came back as `border:0px` on the table and on every cell. OneNote
-  // honours the **`border` attribute** on a `<table>`; the CSS border in the
-  // style is not enough on a patch.
-  //
-  // `scripts/copy-onenote-page.mjs` already knew this — `preserveTableBorders`
-  // adds `border="1"` wherever the style says bordered, and its commit message
-  // says the copies came back unbordered without it. The same rule is applied
-  // here rather than referenced, because that file is maintenance tooling this
-  // package cannot import.
+  // OneNote honours the `border` attribute on a `<table>`; a CSS border in the
+  // style alone comes back `border:0px`.
   if (target.tag === 'table' && content.tag === 'table') {
     const bordered =
       /\bborder\s*=\s*"?[1-9]/.test(target.attrs) ||
@@ -659,24 +537,9 @@ export const inherit = (
       carried = true;
     }
 
-    // And the cells, which carry their own border in what OneNote hands back.
-    // Only when the replacement specifies none anywhere: a caller that styled
-    // one cell has decided about all of them.
-    //
-    // Cell by cell, in order. This used to take the FIRST cell's style and put
-    // it on every cell of the replacement, which is correct only for a table
-    // whose cells all look alike. On a table with a shaded header row the first
-    // cell IS the header, so replacing a twelve-row task table in place painted
-    // the header's `background-color:#EFEFEF` onto all 52 cells and the whole
-    // table came back grey. Nothing said so: the preview reported "keeping the
-    // style of the table it replaces", which was true and read as reassurance.
-    //
-    // Positional only when the shapes agree. A replacement with a different
-    // number of cells is a different table, and carrying styles across by index
-    // there would put a header's shading on whatever happened to land in that
-    // slot — the same bug with extra steps. The fallback is the style most of
-    // the target's cells carry, which is the body's, because being wrong about
-    // the header row is a great deal cheaper than being wrong about all of it.
+    // The cells' own borders, only when the replacement styles no cell. Cell by
+    // cell when the shapes agree, so a shaded header row stays the header's;
+    // otherwise the style most cells carry.
     if (!/<t[dh]\b[^>]*\bstyle="/i.test(inner)) {
       const targetCells = target.inner.match(/<t[dh]\b[^>]*>/gi) ?? [];
       const styles = targetCells.map((cell) => /\bstyle="([^"]*)"/i.exec(cell)?.[1]);
@@ -698,11 +561,8 @@ export const inherit = (
         });
         carried = true;
 
-        // Said separately from the borders, and said in terms of cells.
-        // "Keeping the style of the table it replaces" is what the preview
-        // reported while it was shading every cell, and it is accurate enough
-        // to be read as a promise that nothing changed. A note that names what
-        // is being copied onto what can at least be disagreed with.
+        // Said in terms of cells, so what was copied onto what can be disagreed
+        // with.
         notes.push(
           byIndex
             ? 'each cell keeps the styling of the cell it replaces, in order'
@@ -744,33 +604,20 @@ export const ONENOTE_ID = /^[A-Za-z0-9!._~-]{1,300}$/;
 export const MAX_TEXT_CHARS = 4_000;
 
 /**
- * Markup gets a larger ceiling than text, and for a reason that is not
- * generosity: one of these pages carries a roster table of a dozen rows, and a
- * whole-table replace has to be able to carry the whole table or the capability
- * does not exist. It is still a ceiling — a change larger than this is a page,
- * and a page is created rather than patched.
+ * Markup's ceiling: large enough for a whole roster table, since a table is
+ * replaced whole. Larger is a page, which is created, not patched.
  */
 const MAX_HTML_CHARS = 20_000;
 
 /**
- * What a sibling insert may sit beside.
- *
- * `table` and `p` are verified against a real page. `h1`-`h6` are allowed
- * without being verified, because OneNote emits none of them — a heading on
- * these pages is a `p` holding a styled span — so there was nothing to aim a
- * probe at. If one ever appears and Graph refuses it, the error says so.
- *
- * Everything else stays out: a `li` or a `div` was never probed, and guessing
- * is what the ids-move rule exists to punish.
+ * What a sibling insert may sit beside: `table` and `p`, verified; `h1`-`h6`
+ * allowed though OneNote emits none. `li` and `div` were never probed.
  */
 const ANCHORABLE = /^(?:p|h[1-6]|table):/;
 
 /**
- * The most changes one confirmation may cover.
- *
- * Not a technical limit. A batch is approved as one thing, and a list nobody
- * reads to the end is approved unread — the same failure a truncated preview
- * was. Restructuring one of these pages takes a handful of changes, not twenty.
+ * The most changes one call may carry: one change list should be readable to
+ * the end.
  */
 const MAX_CHANGES = 12;
 
@@ -813,9 +660,7 @@ const changeFrom = (params: Record<string, unknown>, where: string): EditChange 
     );
   }
 
-  // Validated here rather than at the point of sending, so malformed markup is
-  // refused by the preview — before anybody is asked to approve it, and long
-  // before anything reaches the page.
+  // Validated before the page is read, so malformed markup is refused first.
   const html = hasHtml ? validateFragment(rawHtml as string) : null;
   const text = hasText ? (rawText as string) : null;
 
@@ -840,10 +685,9 @@ const changeFrom = (params: Record<string, unknown>, where: string): EditChange 
 
   const targetsTable = named && isTableId(elementId as string);
 
-  // The rules Graph imposes, stated where a caller meets them rather than left
-  // to be discovered as a 20138. `tr` and `td` support no update action at all,
-  // so a table is changed by replacing the whole of it — and a whole table
-  // cannot be expressed as plain text.
+  // Graph's rules, stated where a caller meets them: `tr` and `td` support no
+  // update, so a table changes by replacing the whole of it, which plain text
+  // cannot express.
   if (action === 'replace' && targetsTable) {
     if (html === null) {
       throw failure(
@@ -894,10 +738,9 @@ const changeFrom = (params: Record<string, unknown>, where: string): EditChange 
 const MAX_EXPECT_ROWS = 200;
 
 /**
- * `expect` as given, shape-checked against what it is for: plain text for a
- * paragraph, heading or list item, a list of rows (each a list of cell texts)
- * for a table. Refused rather than coerced, because a mismatch in shape would
- * otherwise be reported as the page having changed when it had not.
+ * `expect` shape-checked against its target: text for a paragraph, heading or
+ * list item, rows of cell texts for a table. Refused, not coerced, or a shape
+ * mismatch would read as a changed page.
  */
 const expectFrom = (
   raw: unknown,
@@ -937,21 +780,10 @@ const expectFrom = (
 };
 
 /**
- * A page and the changes to make to it, whether that is one or several.
- *
- * Several ride in one `PATCH`, which is what Graph's array of change objects is
- * for and which this used to send one command at a time. The reason to batch is
- * not only the round trips: generated ids move after *every* write, so eight
- * changes applied one by one means eight reads, and every one of them is a
- * chance for the page to have moved under the sequence. One command array
- * resolves every target against a single read.
- *
- * That was verified rather than assumed, and so was the thing that makes it
- * safe to approve as one step: a batch containing one unresolvable target
- * applies **nothing** — `400`, and the page untouched. See
- * scripts/spike-onenote-batch.mjs. A batch that half-applied would be a page in
- * a state nobody previewed and nobody agreed to, and this capability would not
- * be worth having.
+ * A page and the changes to make to it. Several go in one `PATCH` resolved
+ * against one read, since generated ids move after every write. A batch with
+ * one unresolvable target applies nothing (400, page untouched), so it never
+ * half-applies.
  */
 export const editFrom = (params: Record<string, unknown>): EditDraft => {
   const pageId = params.page_id;
@@ -1024,25 +856,15 @@ export const editFrom = (params: Record<string, unknown>): EditDraft => {
 };
 
 /**
- * Strip tags for display. The page is shown as the musician reads it, not as
- * HTML — and this text is what they approve a destructive change against, so
- * markup leaking into it is not cosmetic.
- *
- * Numeric entities are decoded as well as named ones. We write `&apos;`, but
- * OneNote stores an apostrophe as `&#39;` and hands it back that way, so a
- * decoder built only from what this file emits showed a preview reading
- * "the product&#39;s own tool path" — observed on a real page.
- *
- * Ampersand last, or the entities the earlier passes produce get decoded again.
+ * Strip tags for display. Numeric entities are decoded too: OneNote stores an
+ * apostrophe as `&#39;`. Ampersand last, or earlier passes' output is decoded
+ * twice.
  */
 export const asText = (html: string): string =>
   html
     .replace(/<br\s*\/?>/gi, '\n')
-    // Block boundaries, or a change made of several paragraphs previews as one
-    // run-on line — "…Stand Mai 2026.Ausfüllkonventionen…" — which reads as a
-    // different change from the one being made. `<br/>` was handled from the
-    // start and this was not, because a paragraph replace could only ever
-    // produce one paragraph until it could produce markup.
+    // Block boundaries become line breaks, or several paragraphs read as one
+    // run-on line.
     .replace(/<\/(?:p|div|h[1-6]|li|tr|table|ul|ol)\s*>/gi, '\n')
     .replace(/<li\b[^>]*>/gi, '- ')
     .replace(/<[^>]+>/g, '')
@@ -1060,12 +882,8 @@ export const asText = (html: string): string =>
 
 /**
  * The elements of one kind directly inside a fragment, each whole.
- *
- * Depth-counted like `extractElement`, and for the same reason: a lazy match
- * returns half a row whenever a cell holds anything with a closing tag of its
- * own. Where the markup does not balance it stops rather than guessing, which
- * shows up as a short table in the preview and is meant to — a preview that
- * silently drops rows is worse than one that visibly ends early.
+ * Depth-counted; stops at unbalanced markup, so a table visibly ends early
+ * rather than silently dropping rows.
  */
 export const childElements = (html: string, tags: string): string[] => {
   const out: string[] = [];
@@ -1137,11 +955,8 @@ const wrap = (text: string, width: number): string[] => {
 };
 
 /**
- * How wide each column may be, sharing one row's worth of space between them.
- *
- * A table narrow enough to fit is left at its natural widths. A wider one has
- * its columns shrunk from the widest inwards, so a free-text column gives way
- * before a column of labels does.
+ * How wide each column may be within one row's worth of space: the widest
+ * shrink first, so free text gives way before labels.
  */
 const columnWidths = (rows: string[][], columns: number): number[] => {
   const widths = Array.from({ length: columns }, (_, i) =>
@@ -1162,28 +977,11 @@ const columnWidths = (rows: string[][], columns: number): number[] => {
 };
 
 /**
- * A table as something a musician can read and say yes or no to.
- *
- * This is the difference between a whole-table replace being previewable and
- * not. The thing a replace destroys is a block of markup hundreds of characters
- * wide; shown raw it is not a preview, it is a wall that gets approved unread —
- * and an approval nobody could read is exactly the failure the confirmation
- * step exists to prevent. So the table is shown as its rows.
- *
- * **Nothing is ever cut.** This originally clipped a cell at forty characters
- * with an ellipsis, on the reasoning that the shape of the table is what a
- * reader checks. That was wrong in the case these pages are mostly made of: a
- * single-cell table holding a paragraph of free text, where the whole change
- * lives past the fortieth character. Both halves of the preview then rendered
- * to the same truncated line, and the preview asserted in effect that a
- * destructive change was a no-op. Found in use, not by any test here — the test
- * asserted the ellipsis was present, which is how a defect gets a green tick.
- *
- * So a long cell wraps within its column instead. A wrapped preview is longer
- * to read; a truncated one cannot be read at all.
- *
- * `marks` optionally prefixes each row, from `markRows`. The mark sits outside
- * the table so the columns still line up under it.
+ * A table as rows a musician can read, for showing what a replace changed.
+ * Nothing is ever cut: a long cell wraps within its column, since these pages
+ * are mostly single-cell tables of free text where the change lives past any
+ * cut. `marks` prefixes each row, outside the table so the columns still line
+ * up.
  */
 export const renderTable = (tableHtml: string, marks: string[] = []): string =>
   renderRows(tableRows(tableHtml), marks) || asText(tableHtml);
@@ -1212,14 +1010,8 @@ export const renderRows = (rows: string[][], marks: string[] = []): string => {
 };
 
 /**
- * Which rows a replace actually changes, matched up rather than compared by
- * position.
- *
- * A row inserted near the top shifts every row under it, and comparing by index
- * would then mark the whole table as changed — which tells a reader as little
- * as marking none of it. So the two row lists are matched by their longest
- * common subsequence, and only what is genuinely new, gone or altered is
- * marked.
+ * Which rows a replace changes, matched by longest common subsequence rather
+ * than by position, so an inserted row does not mark everything under it.
  */
 export const markRows = (
   before: string[][],
@@ -1255,12 +1047,8 @@ export const markRows = (
 };
 
 /**
- * A fragment of several elements, each rendered as what it is.
- *
- * A replacement may now be a paragraph, a heading and a table at once, and
- * running the whole thing through `asText` turned the table back into a column
- * of loose lines — the same flattening `copy-onenote-page.mjs` refuses for the
- * same reason. The reader has to be able to see that a table is arriving.
+ * A fragment of several elements, each rendered as what it is, so an arriving
+ * table is visibly a table.
  */
 export const renderFragment = (html: string): string => {
   const blocks: string[] = [];
@@ -1282,11 +1070,8 @@ export const renderFragment = (html: string): string => {
 };
 
 /**
- * The house shape for a OneNote table, sent with the one refusal that is about
- * a table written wrong (0019 step 4). It used to come back from
- * preview_onenote_edit on every table edit; now it arrives when a table is
- * actually being written wrong, which is when it is read — the economics
- * `CLAUDE.md` asks of any rule moved into a tool's output.
+ * The house shape for a OneNote table, sent only with the refusal about a table
+ * written wrong: when it is read.
  */
 export const HOUSE_TABLE =
   "A table cannot be edited a cell at a time — OneNote supports no update to a " +
@@ -1308,19 +1093,14 @@ export const HOUSE_TABLE =
   'and <p data-tag="to-do:completed"> once done — never on a header or a heading';
 
 /**
- * The one normalisation applied to a table on its way out rather than refused:
- * OneNote acts on the `border` ATTRIBUTE and returns a CSS border alone as
- * border:0px, found in 0017. Everything else 0017's `asWritten` does is already
- * refused by `validateFragment` for markup a caller composes — an `id`, a to-do
- * tag on a `<span>` — so this is all there is left to apply.
+ * The one normalisation applied on the way out rather than refused: OneNote
+ * acts on the `border` attribute and returns a CSS border alone as border:0px.
  */
 const bordered = (html: string): string => html.replace(/<table\b(?![^>]*\bborder=)/gi, '<table border="1"');
 
 /**
- * The header row of a table, as its cells' text, or null when it has none: a
- * first row, followed by at least one more, whose every cell is bold or shaded,
- * which is how the house shape and OneNote's own tables mark one. A single-cell
- * free-text table has none, and is rewritten freely.
+ * A table's header row as its cells' text, or null: a first row, followed by at
+ * least one more, whose every cell is bold or shaded.
  */
 const headerOf = (table: string): string[] | null => {
   const rows = childElements(table, 'tr');
@@ -1333,10 +1113,8 @@ const headerOf = (table: string): string[] | null => {
 };
 
 /**
- * Refuse a whole-table replace that changes the table's header row: what is not
- * mechanical is refused, and the refusal carries the house shape (0019 step 4).
- * A header names what every row below it means, so a header rewritten in
- * passing silently re-labels the musician's values.
+ * Refuse a whole-table replace that changes the header row: a header names what
+ * every row below it means. The refusal carries the house shape.
  */
 const checkHeaders = (draft: EditDraft, captured: string[], content: string[]): void => {
   for (const [index, change] of draft.changes.entries()) {
@@ -1358,27 +1136,14 @@ const checkHeaders = (draft: EditDraft, captured: string[], content: string[]): 
 /** Whether a generated id names a table, which decides what may be done to it. */
 export const isTableId = (id: string): boolean => id.startsWith('table:');
 
-/**
- * How an element reads, whichever kind it is.
- *
- * A table goes through `renderTable` and everything else through `asText`, so
- * one call site does not have to know which it is holding.
- */
+/** How an element reads, whichever kind it is. */
 const readable = (elementHtml: string, id: string): string =>
   isTableId(id) ? renderTable(elementHtml) : asText(elementHtml);
 
 /**
- * What the page currently says, element by element, derived from page HTML
- * `read_note` already fetched, so a caller can name the part to change without
- * guessing an id and without a second call to Graph — the only difference is
- * `includeIDs=true`.
- *
- * Every id here is read in this call and is only good for the next one. They
- * are not stable identifiers and must never be stored, handed to a musician, or
- * quoted back in a later session — Microsoft says they "might change after a
- * page update", and that was observed rather than merely read. A stale one
- * still fails closed: the edit carries `expect`, what it read there, and an
- * element that has moved no longer says it (0019 step 2).
+ * What the page says, element by element, from the HTML `read_note` already
+ * fetched. Every id is good only for the next call and must never be stored or
+ * shown; a stale one fails closed, because the edit carries `expect`.
  */
 export const editablePartsFrom = (
   html: string,
@@ -1404,17 +1169,11 @@ export const editablePartsFrom = (
       return {
         element_id: id,
         kind: isTableId(id) ? 'table' : 'text',
-        // Abbreviated only when this is an index rather than the thing being
-        // decided. Nothing a change would overwrite is ever shortened — that is
-        // the diff, and it is rendered in full further down. This is the list a
-        // caller looks an id up in, and returning twenty tables in full on the
-        // twentieth edit of one page is most of what a session spends.
+        // Abbreviated only in this index; what a change overwrites is shown in
+        // full elsewhere.
         text: full ? text : label(element === undefined ? '' : element, id),
-        // A paragraph in a cell is listed, because it is there and hiding it
-        // would be a lie about the page. But Graph supports no update action on
-        // `tr` or `td`, so what a replace aimed at it does is not something this
-        // tool can promise — the documented way to change a cell is to replace
-        // the whole table, and the caller is told which one that is.
+        // A paragraph in a cell is listed, but Graph supports no update on `tr`
+        // or `td`: the caller is told which table to replace instead.
         inside_table: isTableId(id)
           ? null
           : (tables.find((t) => t.html.includes(`id="${id}"`))?.id ?? null),
@@ -1434,12 +1193,8 @@ const oneLine = (text: string): string => {
 };
 
 /**
- * One line that says which element this is.
- *
- * A table gets its shape rather than its cells run together: flattening two
- * rows to `| Honorar | 1200 | | Anreise | UNKNOWN |` reads as one row of four
- * cells, which is a worse description of the page than saying nothing. The
- * shape plus the first row is what a caller actually recognises a table by.
+ * One line that says which element this is. A table gets its shape and first
+ * row: its cells run together read as one row.
  */
 const label = (elementHtml: string, id: string): string => {
   if (!isTableId(id)) return oneLine(asText(elementHtml));
@@ -1514,12 +1269,8 @@ const showChange = (
 };
 
 /**
- * What each change would destroy, and what would actually be sent for it.
- *
- * Shared by the preview and the apply so that the two cannot drift: the apply
- * hashes what this returns and sends what this returns, and the preview shows
- * it. A capture that fails throws, here as before — a replace whose pre-image
- * could not be read is refused rather than performed blind.
+ * What each change would destroy, and what would be sent for it. A capture that
+ * fails throws: a replace whose pre-image could not be read is refused.
  */
 const resolveChanges = (
   html: string,
@@ -1542,18 +1293,15 @@ const resolveChanges = (
 
 /**
  * Text as compared by `expect`: whitespace collapsed, and a line break inside a
- * cell — which `tableRows` shows as " / " — treated as a space. The same on both
- * sides, so a real slash in the text compares equal to itself.
+ * cell (" / " in `tableRows`) as a space, on both sides.
  */
 const comparable = (text: string): string =>
   text.replace(/\s+\/\s+/g, ' ').replace(/\s+/g, ' ').trim();
 
 /**
- * Refuse every change whose `expect` no longer matches the element it names,
- * as captured from the page just read. A batch fails as a whole, as with the
- * token: the changes are one decision about one state of the page. The refusal
- * carries what each element says now, so the caller can read it and decide
- * again rather than read the page a second time.
+ * Refuse every change whose `expect` no longer matches its element as just
+ * read. A batch fails as a whole, and the refusal carries what each element
+ * says now.
  */
 const checkExpected = (draft: EditDraft, captured: string[]): void => {
   const moved = draft.changes
@@ -1586,11 +1334,8 @@ export const cellsOf = (row: string): string[] =>
   childElements(row, 'td|th').map((cell) => asText(cell).replace(/\s+/g, ' ').trim());
 
 /**
- * Commit a change made only of appends: one PATCH, nothing read first.
- *
- * The result carries what a preview used to show, as 0009 requires of every
- * write that commits in one call — exactly what was added, and how to take it
- * back — so a wrong append is visible in the message that reports it.
+ * Commit a change made only of appends: one PATCH, nothing read first. The
+ * result says exactly what was added and how to take it back.
  */
 const appendOnly = async (token: string, draft: EditDraft, record: RecordWrite) => {
   const content = draft.changes.map((change) =>
@@ -1647,28 +1392,17 @@ const appendOnly = async (token: string, draft: EditDraft, record: RecordWrite) 
 };
 
 /**
- * Apply the change, or the batch of them, in one call (0019 step 4).
+ * Apply the change, or the batch, in one call (0019). The musician's request is
+ * the yes; a change the model derived itself is asked about first, which
+ * `policy:patch` says and no tool can check.
  *
- * No preview and no token: the musician's request is the yes, and a change the
- * model derived itself is asked about in words first, which `policy:patch` says
- * and no tool can check. What the token used to guard is guarded here instead,
- * without a person. Every replace and insert names what it read in its target
- * (`expect`), and the page is read again here and refused if the target no
- * longer says it. That re-read is not caution: generated ids move after any page
- * update, so an id that was right when the caller read the page may name
- * something else by now. It also produces the ETag that goes out as `If-Match`,
- * so the musician typing in OneNote between the read and the write is a refusal
- * rather than a silent overwrite.
+ * Every replace and insert names what it read in its target (`expect`), and the
+ * page is re-read here and refused if the target no longer says it: generated
+ * ids move after any update. The re-read also yields the ETag sent as
+ * `If-Match`. A batch fails closed as a whole and goes out in one `PATCH`.
  *
- * A batch fails closed as a whole if any target it would overwrite has moved —
- * not merely the one that moved — and all the commands go out in one `PATCH`,
- * which is what Graph's array is for. A batch containing an unresolvable target
- * applies nothing at all, verified against a real page, so there is no state in
- * which half a batch is on the page.
- *
- * Every change is recorded before the write, with what it destroys, and the
- * result says exactly what changed, before and after, and the write id that
- * undo_write reverses it by — 0009's rule for every one-call write.
+ * Every change is recorded before the write with what it destroys, and the
+ * result gives before, after, and the write id that undo_write reverses it by.
  */
 export async function applyEdit(
   token: string,
@@ -1680,13 +1414,8 @@ export async function applyEdit(
 
   const draft = editFrom(params);
 
-  // An append destroys nothing and has no anchor, so it needs no read of the
-  // page either: the read exists to check what a change overwrites or sits
-  // beside, and to produce the ETag that guards it. See 0015.
-  //
-  // Known and accepted: without a read, a caller that retries after a timeout
-  // in which the write actually landed appends the line twice. Left until it is
-  // seen to happen, by the owner's decision on 2026-11-21.
+  // An append destroys nothing and has no anchor, so it needs no read (0015).
+  // Accepted: a retry after a timeout in which the write landed appends twice.
   if (draft.changes.every((change) => change.action === 'append')) {
     return appendOnly(token, draft, record);
   }
@@ -1725,13 +1454,9 @@ export async function applyEdit(
   );
 
   // Recorded before the write, one pending line per change, and the write
-  // refused if any of them cannot be made (0019 step 1, the form 0018 gave the
-  // other writes). For a replace this line is the only copy of the previous
-  // content that will exist anywhere, so it has to be on record before the
-  // PATCH destroys it: a replace whose log line failed used to land anyway,
-  // with its pre-image nowhere. A batch is one line per change rather than one
-  // for the batch, because a restore is per element, and a summary of five
-  // changes is not something anybody can put back.
+  // refused if any cannot be made: for a replace this line is the only copy of
+  // the previous content. One line per change, because a restore is per
+  // element.
   const entries: WriteRecord[] = draft.changes.map((change, index) => {
     const wrote = change.html === null ? (change.text as string).trim() : change.html;
     const destroyed =
@@ -1743,12 +1468,7 @@ export async function applyEdit(
           : change.action === 'insert'
             ? 'insert_onenote_element'
             : 'replace_onenote_element',
-      // The text itself, not merely that something happened. `summary` is
-      // documented as what was written "as the user would read it back", and the
-      // calendar rows honour that while these two originally named only the page
-      // id — so the log recorded the replaced text in `pre_image` and left the
-      // replacing text nowhere at all. Someone reading this line back is
-      // reconstructing an edit they cannot see any other way.
+      // The text itself, as the user would read it back.
       summary:
         (draft.changes.length === 1 ? '' : `[${index + 1}/${draft.changes.length}] `) +
         (change.action === 'append'
@@ -1758,10 +1478,8 @@ export async function applyEdit(
             : `Replaced "${destroyed}" with "${wrote}"`),
       target: draft.page_id,
       source_page: draft.source_page,
-      // Only a replace has one. An insert captured the anchor to check its `expect`,
-      // but nothing of it was destroyed, and recording it as a pre-image would
-      // put content in the log that is still on the page — which is the one thing
-      // a reader of this log must be able to trust it does not do.
+      // Only a replace has one: an insert's anchor was not destroyed and must
+      // not be logged as if it were.
       pre_image: change.action === 'replace' ? captured[index] : null,
       write_id: randomUUID(),
       // The element as sent, which is what an undo finds it by: generated ids
