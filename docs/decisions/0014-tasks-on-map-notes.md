@@ -79,9 +79,9 @@ model.
 ## CL Aufgaben — Vidala-Tournee (BCW Wigmore hall u.a. Vidala) — id: …
 Lead: Die Reise- und Hotelbuchungen warten auf Vertragsabschluss und Gagenbestätigung. …
 [ ] Bearbeitungen/Arrangements der neuen Lieder fertigstellen (12 Stücke, siehe Programm)
-    Verantwortlich: Ruben · Frist: idealerweise 08.09.2026, spätestens 01.11.2026 … · Status: OFFEN
+    Verantwortlich: Rene · Frist: idealerweise 08.09.2026, spätestens 01.11.2026 … · Status: OFFEN
 [ ] Gagenverhandlung für Soulier (Wien) abschließen
-    Verantwortlich: Ruben · Frist: UNKNOWN · Status: OFFEN
+    Verantwortlich: Rene · Frist: UNKNOWN · Status: OFFEN
 18 open, 0 done.
 ```
 
@@ -367,7 +367,7 @@ description. Measured with `context-budget` before it ships.
    with no task table do they become lines, under **Neu, automatisch ergänzt**,
    once per page.
 3. **Mail as a source of tasks — decided:** the project's correspondents *or*
-   any mail Ruben labelled himself (`has:userlabels`), not both at once; the
+   any mail the musician labelled themselves (`has:userlabels`), not both at once; the
    model matches a labelled thread to a project, and drops one that is not
    about a project (`role:digest`).
 4. **Whether `since` should work across all notebooks** without one being chosen

@@ -153,7 +153,7 @@ The checkout was unlinked afterwards.
 
 ### 2. The stale-state guard without a token
 
-Today the token binds the captured pre-image, so a page Ruben edited between
+Today the token binds the captured pre-image, so a page the musician edited between
 the preview and the commit is refused. Without a token, the commit path does
 the same thing against what the *caller* read:
 
@@ -209,7 +209,7 @@ measurement is taken across the whole promotion in step 4.
   it with the pre-image. Refused if it no longer reads as written, or matches
   more than once.
 - **Replace of a whole table**: the table goes back to its pre-image, only if
-  every row still reads as the replace left it. An edit Ruben made anywhere in
+  every row still reads as the replace left it. An edit the musician made anywhere in
   that table afterwards makes the undo refuse and show what it would have
   restored. That is coarser than a row undo, and is the reason task tables keep
   using `append_row` and `update_row`.

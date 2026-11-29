@@ -15,7 +15,7 @@
 * **0019:** retire the OneNote edit preview ([490a970](https://github.com/ManudotaORG/artist-mcp/commit/490a970f1855df51ffdddbe9f980e36db1291c05))
 * **0019:** undo_write reverses inserts and replaces ([5eeafdc](https://github.com/ManudotaORG/artist-mcp/commit/5eeafdcb4e3bf480c91d38408c3166b1304070e4))
 * a Google disconnect forgets the calendar entries of the write log (0022) ([4451701](https://github.com/ManudotaORG/artist-mcp/commit/44517012450342d4fad43a971df72e86a3be2ac0))
-* a read-only web view of Ruben's tasks (0020) ([af8a47d](https://github.com/ManudotaORG/artist-mcp/commit/af8a47d82ddaa4ea2ca1583c62751c45c6ced64d))
+* a read-only web view of the musician's tasks (0020) ([af8a47d](https://github.com/ManudotaORG/artist-mcp/commit/af8a47d82ddaa4ea2ca1583c62751c45c6ced64d))
 * **mcp:** a task row's cells by header, for the Zeitplan (0021) ([7d1ba9f](https://github.com/ManudotaORG/artist-mcp/commit/7d1ba9fb43b055120ec93c59229d6bc45c4624f6))
 * **mcp:** a tick never leaves its Status cell behind; Frist only unattended (0018 step 4) ([9903d53](https://github.com/ManudotaORG/artist-mcp/commit/9903d5386c18078ca2686b9fe3daeb089ac5b582))
 * **mcp:** add a task row to a table, built by the server (0017) ([2e23e34](https://github.com/ManudotaORG/artist-mcp/commit/2e23e34efc7313277469cc8850c3eefd09f1596f))

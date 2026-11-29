@@ -7,9 +7,9 @@ server-built row is the pattern every step here reuses.
 
 ## Why
 
-Ruben wants the record to stay current without him. Today the digest can add a
+The musician wants the record to stay current without them. Today the digest can add a
 task, but when the mail shows that a task is done or its date has moved, it can
-only list that *zu bestätigen*. Ticking a row or moving a date overwrites his
+only list that *zu bestätigen*. Ticking a row or moving a date overwrites their
 content, and 0015's rule is that such a write commits unattended only once this
 tool can reverse it itself. Nothing can put a pre-image back yet. This plan
 builds that recovery, then the one change that rests on it.
@@ -17,7 +17,7 @@ builds that recovery, then the one change that rests on it.
 ## What 0017 changes about 0015's plan
 
 0015 planned undo as "replace the element with its pre-image". For a table that
-is the whole table, so undoing one tick would also undo every cell Ruben edited
+is the whole table, so undoing one tick would also undo every cell the musician edited
 afterwards. 0017 showed a better unit: the server reads the table, touches one
 row, and carries every other row across as OneNote returned it, checked
 afterwards. Undo can work the same way:
@@ -26,8 +26,8 @@ afterwards. Undo can work the same way:
 - **Undoing a changed row**: put that row's previous cells and tag back, if it
   still reads as the change left it.
 
-Every other row is carried across, so an edit Ruben made in between, anywhere
-else in the table, survives the undo. If he edited *that* row, the undo refuses
+Every other row is carried across, so an edit the musician made in between, anywhere
+else in the table, survives the undo. If they edited *that* row, the undo refuses
 and shows what it would have restored — 0015's safe failure, at row level.
 
 ## Scope
@@ -61,7 +61,7 @@ Each step is verified before the next, and steps 1–3 ship in one promotion.
   revoked from `PUBLIC`, `anon` and `authenticated`, since revoking from the
   last two alone is a no-op.
 - **Every result names its `write_id`**, so the digest can print it beside each
-  change, and Ruben, or a session, can undo by naming it.
+  change, and the musician, or a session, can undo by naming it.
 
 **Built on 2026-11-23**, for the two writes that will have an undo: appending
 a line and `append_row`. Each records a `pending` line with a `write_id`, the
@@ -189,7 +189,7 @@ A pack change, once steps 1–3 are verified on hosted:
   cell. `update_row` also refuses any tick, attended or not, that leaves a
   Status column behind, so a tick never sits beside `OFFEN`.
 - **Only on a date stated in so many words**, in a thread read in full, by the
-  person the task concerns or in Ruben's own reply agreeing it. Anything less
+  person the task concerns or in the musician's own reply agreeing it. Anything less
   stays *zu bestätigen*, as now — and so does every task that looks done,
   however clearly.
 - Each change opens the digest under *Über Nacht geschrieben*, with the mail it
@@ -218,7 +218,7 @@ A pack change, once steps 1–3 are verified on hosted:
   real CL Aufgaben page in a watched run.
 - **Step 4**: a watched digest that sets one Frist from a real mail stating a
   new date, then undone by its `write_id`; and a done-looking task left open
-  and listed for Ruben to confirm.
+  and listed for the musician to confirm.
 
 ## Decisions this needs
 
@@ -226,18 +226,18 @@ A pack change, once steps 1–3 are verified on hosted:
    of 0015 waits, because its payoff is removing the calendar previews, which
    needs 0015's open question 3 decided with it; it adds no work to step 1.
 2. **What step 4 may change unattended** — *decided 2026-11-23: the Frist
-   only. Ticking stays Ruben's.* Proposed first as tick and Frist; reversed by
+   only. Ticking stays the musician's.* Proposed first as tick and Frist; reversed by
    the owner before it shipped, on the asymmetry of the two mistakes: a
    finished task left open costs a glance, an open task wrongly marked done
    drops off every list, and that is the failure the digest exists to prevent.
    A wrongly later Frist can hide a task too, more rarely, and is accepted. A
-   task that looks done is listed for Ruben to confirm, worded so "ja, abhaken"
+   task that looks done is listed for the musician to confirm, worded so "ja, abhaken"
    answers it, and a conversation then ticks it with `update_row`.
 3. **The evidence bar** — *decided 2026-11-23*: the new date in so many words,
-   in a thread read in full, from the person the task concerns or in Ruben's
+   in a thread read in full, from the person the task concerns or in the musician's
    own reply agreeing it; written as the mail says it, with its source. Never a
    date worked out or implied. At most five a run; more means none are set and
-   all are listed. (The broader bar discussed for ticks — Ruben's own reply as
+   all are listed. (The broader bar discussed for ticks — the musician's own reply as
    proof for tasks whose verb is the sending — fell away with the tick.)
    *Amended 2026-11-23 by [0021](0021-a-timeline-from-rule-dates.md), proposed:*
    a date worked out from a rule the reference page records may be set
@@ -247,7 +247,7 @@ A pack change, once steps 1–3 are verified on hosted:
    these limits.* The tool may remove a row or line only if the write log holds
    it as this tool's own addition, by `write_id`, and it still reads exactly as
    written; one at a time, by that id; itself recorded with what it removed.
-   Never a page, never anything Ruben wrote, never a tool-added row Ruben has
+   Never a page, never anything the musician wrote, never a tool-added row the musician has
    since ticked or edited, and never anything recorded before the two-phase log
    (Essen's first lines included). This is not the deletion "deleting stays
    out" forbids: that rule exists because a page delete leaves nothing in the

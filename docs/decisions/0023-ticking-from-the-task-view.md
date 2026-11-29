@@ -1,4 +1,4 @@
-# 0023 — Ruben ticks a task done from the task view
+# 0023 — The musician ticks a task done from the task view
 
 Status: **accepted 2026-11-25** with every open question settled as
 recommended, **built the same day, verified on hosted on 2026-11-28** (see "Built" at the
@@ -12,11 +12,11 @@ the tool cannot already make. It adds a second place a person can ask for one.
 
 ## Why
 
-The task view shows Ruben 162 open tasks across 28 CL Aufgaben pages. When he
-sees one that is finished, he has two ways to mark it done today. He can open
-the page in OneNote, find the row, tick it and change the Status cell. Or he
+The task view shows the musician 162 open tasks across 28 CL Aufgaben pages. When they
+see one that is finished, they have two ways to mark it done today. They can open
+the page in OneNote, find the row, tick it and change the Status cell. Or they
 can say so in a chat, which then reads the page and calls `update_row`. Both
-take him out of the view he was using to decide. A tick box beside the task is
+take them out of the view they were using to decide. A tick box beside the task is
 the obvious thing, and 0020 deliberately left out "even disabled ones" until
 this was decided.
 
@@ -29,12 +29,12 @@ this was decided.
   Each of those is a later decision. Reopening is left out because the view
   shows open tasks, so a done task is not there to untick. "Rückgängig",
   right after the tick, covers the mistake that matters: the wrong box.
-- **Attended.** A click is Ruben's request, and by 0019 decision 1 the
+- **Attended.** A click is the musician's request, and by 0019 decision 1 the
   request is the yes. There is no confirmation dialog, because there is no
-  derived change and no ambiguous target to ask about: he chose the task, and
+  derived change and no ambiguous target to ask about: they chose the task, and
   the change is fixed. The view is not an automation, and nothing here
   changes what an unattended run may do. 0018 decision 2, *ticking stays
-  Ruben's*, is kept, and this is the first surface built for it.
+  the musician's*, is kept, and this is the first surface built for it.
 - **No new operation and no new capability.** The view composes operations
   the dispatcher already has: a read, `update_row`, `replace_onenote_element`
   and `undo_write`. The operation table in `dispatch.ts` is not edited, so
@@ -141,13 +141,13 @@ already ticked.
   the word `policy:tasks` names, and the one the parser's `stale_status`
   recognises.
 - If ticked rows use more than one word, the tick is refused, with the words
-  it found, as "In OneNote abhaken". The view does not choose between Ruben's
+  it found, as "In OneNote abhaken". The view does not choose between the musician's
   own words.
 
 A Status cell that said more than its status (`OFFEN — warte auf Agnes`) is
 overwritten whole. The result line says what it said before ("Status war:
 …"), and the pre-image in the write log keeps it, so "Rückgängig" brings it
-back. That is an overwrite of Ruben's words on a click that did not mention
+back. That is an overwrite of the musician's words on a click that did not mention
 them, so it is the first thing to watch in the live test. See open
 question 1.
 
@@ -227,7 +227,7 @@ with "In OneNote abhaken".
 ### What the view looks like
 
 - A tick box on every open and unsettled task (an unsettled task is open as
-  far as the tag goes, and ticking it is how Ruben settles it as done). It is
+  far as the tag goes, and ticking it is how the musician settles it as done). It is
   not shown on handovers, which are already counted done, or on tasks of a
   page that was not read.
 - At least 44 px, as the view's links are. A plain form posting to a server
@@ -268,7 +268,7 @@ map_notes shows it". So:
 
 `onenote-edit` holds `Notes.ReadWrite.CreatedByApp`. Microsoft refuses an edit
 to a page this app did not create (0004 verified `401`). A CL Aufgaben page
-Ruben made by hand in OneNote cannot be ticked from the view at all, and
+the musician made by hand in OneNote cannot be ticked from the view at all, and
 nothing in our code can change that. The view says *Diese Seite kann nur in
 OneNote geändert werden* the first time, but a box that fails on every click
 on that page is poor.
@@ -282,19 +282,19 @@ that time too. A page in neither is unknown, not refused.
 - **If every page is accounted for**, nothing more is needed.
 - **If some are not**, the first refusal on a page is remembered in its
   snapshot row (`writable: false`, cleared at the page's next read in a
-  refresh). Its boxes are then replaced by the one line above, so Ruben is
+  refresh). Its boxes are then replaced by the one line above, so the musician is
   not invited to click again. That is one column in the same migration, built
   only if the count shows it is needed.
 
 Moving a hand-made page's content onto an app-created page would make it
-writable, but it is a migration of Ruben's own pages and not part of this
+writable, but it is a migration of the musician's own pages and not part of this
 record.
 
 ## What this does not do
 
 - Reopen a task, hand one over, reword one, change a Frist or any cell other
   than Status.
-- Tick from the digest, a schedule, or anything but Ruben's click.
+- Tick from the digest, a schedule, or anything but the musician's click.
 - Tick more than one task per click. There is no "alle abhaken".
 - Delete anything. Undo of a line turns its tag back, and nothing is removed.
 - Change a page outside the snapshot, or the snapshot outside the one page
@@ -338,8 +338,8 @@ ticked like any open task.
 
 1. **The Status cell**: overwrite it whole with the done word, keeping the old
    text in the result and the log (recommended above), or refuse the tick
-   when the cell holds more than a bare status word, so nothing Ruben wrote
-   there is replaced without him seeing it?
+   when the cell holds more than a bare status word, so nothing the musician wrote
+   there is replaced without them seeing it?
 2. **A limit on ticks.** At about five requests each, sixty ticks in an hour
    would use most of the 400 an hour. Recommended: none at first, because each
    tick is a click and Graph's own throttling is answered with the refusal
@@ -349,7 +349,7 @@ ticked like any open task.
    or stored on the snapshot row so it survives a reload until the next
    refresh?
 4. **Unsettled tasks**: tickable like any open task (recommended, as ticking
-   is how Ruben settles one as done), or only from Zu klären, where the row's
+   is how the musician settles one as done), or only from Zu klären, where the row's
    own words are shown beside the box?
 
 ## Built: 2026-11-25

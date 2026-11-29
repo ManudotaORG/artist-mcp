@@ -104,7 +104,7 @@ format, since the key id can name a KMS key.
 
 ## No one loses access
 
-Ruben and the other two hosted users stay connected throughout. Every step
+The musician and the other two hosted users stay connected throughout. Every step
 reads both the old form and the new one:
 
 | Phase | What ships | Why nothing breaks |
@@ -115,7 +115,7 @@ reads both the old form and the new one:
 
 The fallback in phase 1 is the remaining weakness: until phase 3, someone with
 the service role can still insert a `sha256` row. So phase 3 should follow
-phase 1 within days, not months. Live OAuth grants re-hash on use, Ruben's
+phase 1 within days, not months. Live OAuth grants re-hash on use, the musician's
 daily digest included, so the wait is short.
 
 ## Size
