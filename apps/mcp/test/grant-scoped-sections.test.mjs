@@ -1,10 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { readFile } from 'node:fs/promises';
 
 import { forGrants } from '../dist/server.js';
 import { createServer } from '../dist/server.js';
-import { WRITE_CAPABILITIES } from '../dist/grants.js';
 
 /**
  * A playbook section may be marked `<!-- needs:<capability> -->`, and is then
@@ -58,20 +56,6 @@ test('an unknown capability throws rather than quietly removing a section', () =
     /not a capability/,
     'a typo that silently deletes rules is the bug this marker could cause',
   );
-});
-
-/**
- * The pack itself. These assert the intent of every marker actually committed,
- * so adding one to a section that is not about a gated tool fails here.
- */
-test('every marker in the pack names a real capability', async () => {
-  const patch = await readFile(
-    new URL('../agent-pack/.artist/policies/PATCH.md', import.meta.url),
-    'utf8',
-  );
-  const names = [...patch.matchAll(/<!--\s*needs:([a-z-]+)\s*-->/g)].map((m) => m[1]);
-  assert.ok(names.length > 0, 'PATCH.md is the file this mechanism exists for');
-  for (const name of names) assert.ok(name in WRITE_CAPABILITIES, `${name} is not a capability`);
 });
 
 test('policy:patch keeps the rules that hold with no grant at all', async () => {

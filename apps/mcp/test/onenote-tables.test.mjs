@@ -21,8 +21,7 @@ import {
  * that is observable against a stub that agrees with this file about what Graph
  * sends back. What is checked here is the part that is ours: which ids are
  * offered, what the musician is shown before agreeing, what markup is refused,
- * and the exact shape of the command that goes out. The live run is
- * scripts/spike-onenote-tables.mjs.
+ * and the exact shape of the command that goes out.
  */
 
 const GUID = '33f8a242-7c33-4bb2-90c5-8425a68cc5bf';
@@ -420,10 +419,8 @@ test('a replacement keeps the formatting it does not specify', () => {
 });
 
 test('a table keeps its borders, which takes the attribute and not the style', () => {
-  // Learned twice. A replacement carrying the original's exact
-  // style="border:1px solid" still came back as border:0px on a real page:
-  // OneNote honours the border ATTRIBUTE on a patch, and the CSS border alone
-  // is ignored. scripts/copy-onenote-page.mjs already encoded this.
+  // OneNote honours the border attribute on a patch; a CSS border alone comes
+  // back as border:0px.
   const original =
     '<table id="t" style="border:1px solid;border-collapse:collapse">' +
     '<tr><td style="border:1px solid"><p>Honorar</p></td></tr></table>';

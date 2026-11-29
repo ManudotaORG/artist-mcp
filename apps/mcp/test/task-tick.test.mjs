@@ -23,7 +23,7 @@ const header = (names = ['Aufgabe', 'Verantwortlich', 'Frist', 'Status']) =>
   `<tr id="tr:{${G}}{244}">` +
   names.map((h) => `<td style="background-color:#efefef;border:1px solid"><span style="font-weight:bold">${h}</span></td>`).join('') +
   '</tr>';
-const task = (text, { done = false, status = 'OFFEN', who = 'Ruben' } = {}) =>
+const task = (text, { done = false, status = 'OFFEN', who = 'Rene' } = {}) =>
   `<tr>${td(`<span data-tag="${done ? 'to-do:completed' : 'to-do'}">${text}</span>`)}${td(who)}${td('UNKNOWN')}${td(status)}</tr>`;
 const table = (rows, names) =>
   `<table id="${TABLE_ID}" style="border:1px solid;border-collapse:collapse">${header(names)}${rows.join('')}</table>`;
@@ -102,14 +102,14 @@ test('a line carrying another tag beside to-do, or a list item, is left for OneN
 });
 
 test('a cell holding two tasks is refused rather than ticking the wrong one', () => {
-  const two = `<tr>${td('<span data-tag="to-do">Hotel buchen</span><br/><span data-tag="to-do">Zug buchen</span>')}${td('Ruben')}${td('UNKNOWN')}${td('OFFEN')}</tr>`;
+  const two = `<tr>${td('<span data-tag="to-do">Hotel buchen</span><br/><span data-tag="to-do">Zug buchen</span>')}${td('Rene')}${td('UNKNOWN')}${td('OFFEN')}</tr>`;
   assert.equal(planTick(page(table([two])), 'Hotel buchen').refused, 'several');
 });
 
 test('update_row finds a row by the task text tasks mode gives it, when a note sits under the task in its cell', async () => {
   // The old match compared the whole cell, so "Hotel buchen" with a second,
   // untagged line under it matched under neither name a reader was shown.
-  const noted = `<tr>${td('<span data-tag="to-do">Hotel buchen</span><br/>(Agnes fragen)')}${td('Ruben')}${td('UNKNOWN')}${td('OFFEN')}</tr>`;
+  const noted = `<tr>${td('<span data-tag="to-do">Hotel buchen</span><br/>(Agnes fragen)')}${td('Rene')}${td('UNKNOWN')}${td('OFFEN')}</tr>`;
   const before = page(table([noted]));
   const after = before.replace('data-tag="to-do"', 'data-tag="to-do:completed"').replace('>OFFEN<', '>ERLEDIGT<');
   let reads = 0;

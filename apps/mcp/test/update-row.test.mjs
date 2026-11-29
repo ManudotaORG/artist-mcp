@@ -24,7 +24,7 @@ const header =
     .map((h) => `<td style="background-color:#efefef;border:1px solid"><span style="font-weight:bold">${h}</span></td>`)
     .join('') +
   '</tr>';
-const task = (text, { done = false, frist = 'UNKNOWN', status = 'UNKNOWN', who = 'Ruben' } = {}) =>
+const task = (text, { done = false, frist = 'UNKNOWN', status = 'UNKNOWN', who = 'Rene' } = {}) =>
   `<tr>${td(`<span data-tag="${done ? 'to-do:completed' : 'to-do'}">${text}</span>`)}${td(who)}${td(frist)}${td(status)}</tr>`;
 
 const rowsAsRead = [
@@ -82,7 +82,7 @@ const ticked = page(tableAsRead([rowsAsRead[0], rowsAsRead[1], task('Vertrag zur
 test('the result shows the row before and after, and how to undo it', async () => {
   // The preview showed this until 0019 step 4; the result is now the only place.
   const { result } = await previewThenApply(tick, ticked);
-  assert.match(result.note, /\[ \] Aufgabe: Vertrag zurücksenden · Verantwortlich: Ruben · Frist: UNKNOWN/);
+  assert.match(result.note, /\[ \] Aufgabe: Vertrag zurücksenden · Verantwortlich: Rene · Frist: UNKNOWN/);
   assert.match(result.note, /to:\n\n {2}\[x\] Aufgabe: Vertrag zurücksenden/);
   assert.match(result.note, /call undo_write with its write id/);
 });
@@ -136,7 +136,7 @@ test('update_row commits in one call: no token, If-Match on the read just made',
 test('a row edited since the tool last read it is still found by what it says now', async () => {
   // With no token there is no "as previewed" to be stale against: the change
   // applies to the row as it reads at the moment of writing. A tick asked for
-  // on a row whose Frist Ruben just changed ticks it and keeps his Frist.
+  // on a row whose Frist the musician just changed ticks it and keeps their Frist.
   const edited = page(tableAsRead([rowsAsRead[0], rowsAsRead[1], task('Vertrag zur&#252;cksenden', { frist: '01.12.2026' })]));
   const after = page(tableAsRead([rowsAsRead[0], rowsAsRead[1], task('Vertrag zur&#252;cksenden', { frist: '01.12.2026', done: true, status: 'ERLEDIGT' })]));
   const s = server({ before: edited, after });
@@ -158,8 +158,8 @@ test('an unclear or impossible change is refused, writing nothing', async () => 
   await refuse({ ...tick, done: undefined, set: { Aufgabe: 'anders' } }, /task text itself is not changed/);
   await refuse({ ...tick, done: undefined, set: undefined }, /needs something to change/);
   await refuse(
-    { ...tick, row: 'Ruben' },
-    /No row of this table has the task "Ruben"/,
+    { ...tick, row: 'Rene' },
+    /No row of this table has the task "Rene"/,
   );
 });
 

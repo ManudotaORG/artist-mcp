@@ -13,9 +13,8 @@ import { createServer } from '../dist/server.js';
 import { renderWorkflowBriefing } from '../dist/server.js';
 
 /**
- * The grant is what separates creating an event from deleting one, because the
- * OAuth scopes no longer do: Google's events.insert and events.delete accept
- * the identical four scopes. So these are not preference tests.
+ * The grant, not the scopes, separates creating an event from deleting one:
+ * Google's insert and delete accept the same scopes.
  */
 
 test('no flag means no writes', () => {
@@ -23,9 +22,8 @@ test('no flag means no writes', () => {
 });
 
 /**
- * Refused by name rather than ignored. A typo that silently granted nothing
- * would be diagnosed as "the write tool is broken", which sends someone looking
- * in entirely the wrong place.
+ * Refused by name, not ignored: a typo that granted nothing would look like a
+ * broken tool.
  */
 test('an unknown capability is refused, and the message names it', () => {
   assert.throws(() => parseGrants('calender-create'), /Unknown write capability: calender-create/);
@@ -34,24 +32,13 @@ test('an unknown capability is refused, and the message names it', () => {
   assert.throws(() => parseGrants('nope'), /Available: calendar-create/);
 });
 
-/**
- * Someone typing the flag meant to grant something. Reading it as "grant
- * nothing" hides the mistake until the tool they wanted turns out to be absent.
- */
 test('the flag with no value is refused, not read as granting nothing', () => {
   assert.throws(() => parseGrants(''), /needs at least one capability/);
   assert.throws(() => parseGrants('  '), /needs at least one capability/);
   assert.throws(() => parseGrants(','), /needs at least one capability/);
 });
 
-/**
- * A comma does not survive Windows. Claude Desktop spawns `npx`, which is a
- * .cmd batch script there, and cmd.exe treats a comma as an argument separator:
- * `--allow-writes calendar-create,calendar-delete` reached the server as the
- * single string `calendar-create calendar-delete` and was refused as one
- * unknown capability. Reported from a real Windows install, where it presented
- * as Claude Desktop simply not listing the write tools.
- */
+/** cmd.exe, which runs `npx` on Windows, turns a comma into a space. */
 test('whitespace separates capabilities as well as a comma', () => {
   assert.deepEqual(parseGrants('calendar-create calendar-delete'), [
     'calendar-create',
@@ -84,23 +71,10 @@ test('every capability has a description, since it is shown to the user', () => 
 });
 
 /**
- * This test exists to fail when someone adds a capability — the same guard
- * `test/operation-boundary` puts on the operation table, which this list had
- * been missing. A new capability is a new thing this product can write to
- * someone's account; it should not be possible to add one and watch the suite
- * stay green.
- *
- * Written out by hand, deliberately. Deriving it from WRITE_CAPABILITIES would
- * assert nothing at all.
- *
- * If this fails and the capability is intended: read the decision record that
- * argued for it, then update the literal below in the same commit.
+ * Tripwire: fails when a capability is added, as `test/operation-boundary` does
+ * for operations. Written out by hand; if the capability is intended, update
+ * the literal in the same commit.
  */
-// Adding a row here is the acknowledgement that a boundary moved. `onenote-edit`
-// was added by docs/decisions/0004-onenote-page-maintenance.md, which reopens
-// what 0003 closed: editing a page this tool created, never one the musician
-// wrote, and never a delete.
-// `onenote-create-section` was added by docs/decisions/0011-creating-sections.md.
 const SANCTIONED = ['calendar-create', 'calendar-delete', 'onenote-create', 'onenote-create-section', 'onenote-edit'];
 
 test('the capability list is exactly what was sanctioned', () => {
@@ -111,10 +85,6 @@ test('the capability list is exactly what was sanctioned', () => {
   );
 });
 
-/**
- * The grant lives in the Claude Desktop entry's args, which is where a user can
- * see it and where the server it spawns reads it back.
- */
 test('a granted install records the flag in the entry it writes', () => {
   const entry = createServerEntry({ grants: ['calendar-create'] });
   const at = entry.args.indexOf('--allow-writes');
@@ -141,12 +111,7 @@ test('a grant set answers for itself, and an empty one says so', () => {
   assert.match(describeGrants(['calendar-create']), /calendar-create/);
 });
 
-/**
- * The property that matters once one process serves more than one user: two
- * grant sets cannot see each other. Module state could not offer this, and the
- * hosted route is where it would have failed — in production, under
- * concurrency, in a way no test here would reproduce.
- */
+/** Two grant sets cannot see each other, which module state could not offer. */
 test('two grant sets are independent', () => {
   const a = ['calendar-create'];
   const b = [];
@@ -155,11 +120,6 @@ test('two grant sets are independent', () => {
   assert.equal(isGranted(a, 'calendar-create'), true);
 });
 
-/**
- * A capability nobody can see is one nobody accounts for — the handshake bug
- * again, where a correct thing never reached the client. The briefing is the
- * one surface a session actually reads.
- */
 const briefingWith = (grants) =>
   renderWorkflowBriefing(
     [{ id: 'policy:intake', name: 'Intake', description: 'x', source: 'bundled', origin: '/', file: 'a.md' }],
@@ -186,12 +146,7 @@ test('a granted install names the write and carries the disputed-value rule', as
   assert.match(text, /including all of OneNote/);
 });
 
-
-/**
- * The registration gate. An ungranted write tool is absent, not present and
- * refusing: a tool that exists is a tool a model will try, and a refusal in a
- * tool result reads as an obstacle to route around rather than as a boundary.
- */
+/** An ungranted write tool is absent, not present and refusing. */
 const toolNames = async (grants) => {
   const server = await createServer(async () => ({}), grants);
   // The SDK keeps registered tools on the server instance; read whichever
@@ -219,7 +174,6 @@ test('a granted install has the create, and nothing more', async () => {
   );
 });
 
-
 test('the delete tool is gated on its own capability, not on any grant', async () => {
   const createOnly = await toolNames(['calendar-create']);
   assert.equal(createOnly.includes('delete_calendar_event'), false);
@@ -228,16 +182,11 @@ test('the delete tool is gated on its own capability, not on any grant', async (
   assert.ok(both.includes('delete_calendar_event'));
 });
 
-/**
- * Granting delete alone is legal and self-consistent: it removes events this
- * tool made on an install that no longer creates them.
- */
 test('delete can be granted without create', async () => {
   const names = await toolNames(['calendar-delete']);
   assert.ok(names.includes('delete_calendar_event'));
   assert.equal(names.includes('create_calendar_event'), false);
 });
-
 
 test('a capability token is recognised, and nothing else is', () => {
   assert.equal(isWriteCapability('calendar-create'), true);
@@ -246,14 +195,9 @@ test('a capability token is recognised, and nothing else is', () => {
   assert.equal(isWriteCapability(undefined), false);
 });
 
-
 /**
- * The hosted failure this shape exists to prevent.
- *
- * One process serves many users there. With the grant in module state, serving
- * a granted user and an ungranted one concurrently could hand the second the
- * first's tools — and it would pass every other test in this suite, because
- * they all run one user at a time. Built concurrently on purpose.
+ * Built concurrently on purpose: with grants in module state, one user's tools
+ * could reach another's session, and every one-user test would still pass.
  */
 test('servers built at the same time do not see each other\'s grants', async () => {
   const [none, both, createOnly] = await Promise.all([
