@@ -71,7 +71,7 @@ Three changes, which only make sense together:
 
 **Why on the page, and not computed for the view.** Applying a rule takes three
 judgements no deterministic code can make: whether a task *is* the rule's task
-("Stimmen an Daria" is the parts rule, "Stimmen der Sänger klären" is not),
+("Stimmen an Dora" is the parts rule, "Stimmen der Sänger klären" is not),
 which category and format the project is (the cuts rule applies to operas, the
 ornaments rule to Baroque operas), and where the anchor is written (Probenbeginn
 is often on a schedule page, not on the CL Aufgaben page). The web app calls no
@@ -122,7 +122,7 @@ The bar, in `role:digest` beside step 4b:
   "more means none" rule stays: many mail dates in one night suggests a
   misreading, many rule dates on the first night does not.
 - **Each one is one line in the digest** under *Über Nacht geschrieben*:
-  `Stimmen an Daria → 01.09.2026 (2 Mon. vor Konzert 01.11., Probenplan) · w_8f2c`.
+  `Stimmen an Dora → 01.09.2026 (2 Mon. vor Konzert 01.11., Probenplan) · w_8f2c`.
   Ten writes are ten lines. How to undo is said once under the heading, not per
   line.
 - **Cost.** Only candidates on pages the digest already reads for changes, plus

@@ -33,8 +33,8 @@ const page = (...parts) =>
   `<html><head><title>CL Aufgaben — Test</title></head><body><div id="div:{${G}}{1}">${parts.join('')}</div></body></html>`;
 
 const rows = [
-  task('Programm an Cornelia', { done: true, status: 'ERLEDIGT — am 28.08.2026 gesendet' }),
-  task('Vertrag zur&#252;cksenden', { status: 'OFFEN — warte auf Agnes' }),
+  task('Programm an Clara', { done: true, status: 'ERLEDIGT — am 28.08.2026 gesendet' }),
+  task('Vertrag zur&#252;cksenden', { status: 'OFFEN — warte auf Anna' }),
   task('Hotel buchen'),
 ];
 
@@ -45,7 +45,7 @@ test('a table task is planned as update_row, with the Status cell set to the wor
     element_id: TABLE_ID,
     row: 'Vertrag zurücksenden',
     set: { Status: 'ERLEDIGT' },
-    status_before: 'OFFEN — warte auf Agnes',
+    status_before: 'OFFEN — warte auf Anna',
   });
 });
 
@@ -90,7 +90,7 @@ test('nothing found, twice found, and already done are each refused', () => {
   const html = page(table(rows), line('Hotel buchen'));
   assert.equal(planTick(html, 'Gibt es nicht').refused, 'not_found');
   assert.equal(planTick(html, 'Hotel buchen').refused, 'several');
-  assert.equal(planTick(page(table(rows)), 'Programm an Cornelia').refused, 'done');
+  assert.equal(planTick(page(table(rows)), 'Programm an Clara').refused, 'done');
 });
 
 test('a line carrying another tag beside to-do, or a list item, is left for OneNote', () => {
@@ -109,7 +109,7 @@ test('a cell holding two tasks is refused rather than ticking the wrong one', ()
 test('update_row finds a row by the task text tasks mode gives it, when a note sits under the task in its cell', async () => {
   // The old match compared the whole cell, so "Hotel buchen" with a second,
   // untagged line under it matched under neither name a reader was shown.
-  const noted = `<tr>${td('<span data-tag="to-do">Hotel buchen</span><br/>(Agnes fragen)')}${td('Rene')}${td('UNKNOWN')}${td('OFFEN')}</tr>`;
+  const noted = `<tr>${td('<span data-tag="to-do">Hotel buchen</span><br/>(Anna fragen)')}${td('Rene')}${td('UNKNOWN')}${td('OFFEN')}</tr>`;
   const before = page(table([noted]));
   const after = before.replace('data-tag="to-do"', 'data-tag="to-do:completed"').replace('>OFFEN<', '>ERLEDIGT<');
   let reads = 0;
@@ -150,7 +150,7 @@ test('tickTask reads, writes through update_row, reads again, and reports the wr
   assert.equal(out.ticked, true);
   assert.equal(out.write_id, 'w-1');
   assert.equal(out.verified, true);
-  assert.equal(out.status_before, 'OFFEN — warte auf Agnes');
+  assert.equal(out.status_before, 'OFFEN — warte auf Anna');
   assert.deepEqual(calls.map((c) => c.op), ['read_note', 'edit_onenote_page', 'read_note']);
   assert.deepEqual(calls[1].params, {
     page_id: 'p1',
@@ -206,7 +206,7 @@ test('a write that reports failure but landed is reported as done, with no write
   assert.equal(out.write_id, null);
   assert.equal(out.response_lost, true);
   assert.equal(out.verified, true);
-  assert.equal(out.status_before, 'OFFEN — warte auf Agnes');
+  assert.equal(out.status_before, 'OFFEN — warte auf Anna');
 });
 
 test('a write that reports failure and did not land stays a failure', async () => {
@@ -232,7 +232,7 @@ test('isTickOf matches a logged tick to its task, a cell with a note under it in
     }),
   });
   assert.equal(isTickOf(entry('Hotel buchen'), 'Hotel buchen'), true);
-  assert.equal(isTickOf(entry('Hotel buchen (Agnes fragen)'), 'Hotel buchen'), true);
+  assert.equal(isTickOf(entry('Hotel buchen (Anna fragen)'), 'Hotel buchen'), true);
   assert.equal(isTickOf(entry('Zug buchen'), 'Hotel buchen'), false);
   const p = { operation: 'replace_onenote_element', target: 'p1', pre_image: line('Hotel buchen') };
   assert.equal(isTickOf({ ...p, wrote: '<p data-tag="to-do:completed">Hotel buchen</p>' }, 'Hotel buchen'), true);

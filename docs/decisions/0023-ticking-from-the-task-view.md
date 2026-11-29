@@ -144,7 +144,7 @@ already ticked.
   it found, as "In OneNote abhaken". The view does not choose between the musician's
   own words.
 
-A Status cell that said more than its status (`OFFEN — warte auf Agnes`) is
+A Status cell that said more than its status (`OFFEN — warte auf Anna`) is
 overwritten whole. The result line says what it said before ("Status war:
 …"), and the pre-image in the write log keeps it, so "Rückgängig" brings it
 back. That is an overwrite of the musician's words on a click that did not mention

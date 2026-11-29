@@ -80,7 +80,7 @@ model.
 Lead: Die Reise- und Hotelbuchungen warten auf Vertragsabschluss und Gagenbestätigung. …
 [ ] Bearbeitungen/Arrangements der neuen Lieder fertigstellen (12 Stücke, siehe Programm)
     Verantwortlich: Rene · Frist: idealerweise 08.09.2026, spätestens 01.11.2026 … · Status: OFFEN
-[ ] Gagenverhandlung für Soulier (Wien) abschließen
+[ ] Gagenverhandlung für Lambert (Wien) abschließen
     Verantwortlich: Rene · Frist: UNKNOWN · Status: OFFEN
 18 open, 0 done.
 ```

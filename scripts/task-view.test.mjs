@@ -51,9 +51,9 @@ const vidala = page('v', 'Vidala', {
   lead: '',
   lead_cut: false,
   tasks: [
-    task('Gage Soulier abschließen'),
+    task('Gage Lambert abschließen'),
     task('Hotel buchen', { done: true }),
-    task('Programm an Agnes', { unsettled: 'an Agnes weitergeleitet' }),
+    task('Programm an Anna', { unsettled: 'an Anna weitergeleitet' }),
     task('Probenplan', { stale_status: 'ERLEDIGT' }),
   ],
   delegated: [{ text: 'Plakat', to: 'Büro', on: '20.11.2026', reply: null, from: 'table' }],
@@ -62,8 +62,8 @@ const vidala = page('v', 'Vidala', {
 
 test('open, unsettled, done and delegated are kept apart', () => {
   const view = buildTaskView(snapshot([vidala]));
-  assert.deepEqual(view.open.map((t) => t.text), ['Gage Soulier abschließen', 'Probenplan']);
-  assert.deepEqual(view.unsettled.map((t) => t.text), ['Programm an Agnes']);
+  assert.deepEqual(view.open.map((t) => t.text), ['Gage Lambert abschließen', 'Probenplan']);
+  assert.deepEqual(view.unsettled.map((t) => t.text), ['Programm an Anna']);
   assert.equal(view.projects[0].done, 1);
   assert.deepEqual(view.delegated.map((d) => d.to), ['Büro']);
   // An unsettled task is in Zu klären and nowhere that counts it as open.
@@ -94,14 +94,14 @@ test('Neu compares against what was seen, and before that compares nothing', () 
     ...vidala.tasks,
     tasks: [
       // Reworded: new. Ticked: not new. Whitespace and case: not new.
-      task('Gage Soulier (Wien) abschließen'),
+      task('Gage Lambert (Wien) abschließen'),
       task('Hotel buchen', { done: false }),
       task('  PROBENPLAN '),
-      task('Programm an Agnes', { unsettled: 'an Agnes weitergeleitet' }),
+      task('Programm an Anna', { unsettled: 'an Anna weitergeleitet' }),
     ],
   });
   const fresh = buildTaskView(snapshot([changed], user)).fresh;
-  assert.deepEqual(fresh.tasks.map((t) => t.text), ['Gage Soulier (Wien) abschließen']);
+  assert.deepEqual(fresh.tasks.map((t) => t.text), ['Gage Lambert (Wien) abschließen']);
 });
 
 test('a task key is its page and its text, and holds no text', () => {

@@ -146,11 +146,11 @@ test('Menschen groups by the Verantwortlich cell, merging only spellings of one 
 
 test('a person key ignores accents, case and spacing, and nothing else', () => {
   assert.equal(personKey('René'), personKey('rene'));
-  assert.equal(personKey('Katharina  Würgau'), personKey('Katharina Wurgau'));
+  assert.equal(personKey('Katrin  Müller'), personKey('Katrin Muller'));
   assert.notEqual(personKey('Rene'), personKey('Rene, Büro'));
-  assert.notEqual(personKey('Daria'), personKey('Dario'));
+  assert.notEqual(personKey('Dora'), personKey('Dori'));
   const label = (...names) => byPerson(names.map((name, item) => ({ name, item })))[0].who;
   assert.equal(label('René', 'René', 'Rene'), 'Rene', 'the spelling without accents, even when used less');
-  assert.equal(label('Würgau'), 'Würgau', 'a name only written with an umlaut keeps it');
+  assert.equal(label('Müller'), 'Müller', 'a name only written with an umlaut keeps it');
   assert.equal(label('Rene', 'rene', 'Rene'), 'Rene', 'then the most used');
 });

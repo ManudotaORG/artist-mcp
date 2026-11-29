@@ -29,7 +29,7 @@ const task = (text, { done = false, frist = 'UNKNOWN', status = 'UNKNOWN', who =
 
 const rowsAsRead = [
   task('Arrangements <span style="font-weight:bold">fertig</span>stellen', { frist: 'sp&#228;testens 01.11.2026', status: 'OFFEN' }),
-  task('Programm an Cornelia', { done: true, status: 'ERLEDIGT' }),
+  task('Programm an Clara', { done: true, status: 'ERLEDIGT' }),
   task('Vertrag zur&#252;cksenden'),
 ];
 
@@ -94,7 +94,7 @@ test('a tick changes that row alone, and the table goes back in the form OneNote
   assert.equal(s.sent[0].headers['if-match'], 'W/"7"');
   assert.match(content, /<p data-tag="to-do:completed">Vertrag zur&#252;cksenden<\/p>/, 'the tick');
   assert.match(content, /<p data-tag="to-do">Arrangements <span style="font-weight:bold">fertig<\/span>stellen<\/p>/, 'another row, carried');
-  assert.match(content, /<p data-tag="to-do:completed">Programm an Cornelia<\/p>/, 'an existing tick, carried');
+  assert.match(content, /<p data-tag="to-do:completed">Programm an Clara<\/p>/, 'an existing tick, carried');
   assert.doesNotMatch(content, /<span[^>]*data-tag/);
   assert.doesNotMatch(content, /\s(id|data-id)="/);
   assert.match(content, /^<table border="1"/);
@@ -165,7 +165,7 @@ test('an unclear or impossible change is refused, writing nothing', async () => 
 
 test('a row that reads back wrong after the write is reported loudly', async () => {
   // The write landed but another row lost its tick.
-  const broken = page(tableAsRead([rowsAsRead[0], task('Programm an Cornelia', { status: 'ERLEDIGT' }), task('Vertrag zur&#252;cksenden', { done: true, status: 'ERLEDIGT' })]));
+  const broken = page(tableAsRead([rowsAsRead[0], task('Programm an Clara', { status: 'ERLEDIGT' }), task('Vertrag zur&#252;cksenden', { done: true, status: 'ERLEDIGT' })]));
   const { result } = await previewThenApply(tick, broken);
   assert.equal(result.verified, false);
   assert.match(result.note, /WARNING: after the write, row 2 did not read back as expected/);
