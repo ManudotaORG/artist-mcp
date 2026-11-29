@@ -2,6 +2,7 @@
 
 import { redirect } from 'next/navigation';
 import { supabaseAdmin } from '@/lib/supabase/admin';
+import { revokeConnectedApp } from '@/lib/oauth-grants';
 import { getSiteUrl } from '@/lib/siteUrl';
 import { supabaseServer } from '@/lib/supabase/server';
 import { WRITE_CAPABILITIES, type WriteCapability } from '@manudota/artist-mcp/grants';
@@ -67,6 +68,26 @@ export const disconnect = async (formData: FormData) => {
   const supabase = await supabaseServer();
   const { error } = await supabase.rpc('disconnect_provider', { p_provider: provider });
   redirect(error ? `/?error=${encodeURIComponent(error.message)}` : `/?disconnected=${provider}`);
+};
+
+/**
+ * Take a connector client's access away: ChatGPT, Claude or anything else this
+ * person approved. Its next request is refused and it has to ask again, which
+ * shows the consent screen. Nothing else changes — the Microsoft and Google
+ * connections stay, and so does every other client.
+ */
+export const revokeApp = async (formData: FormData) => {
+  const clientId = String(formData.get('client_id') ?? '');
+  if (!clientId) redirect('/?error=Unknown+application.');
+
+  const supabase = await supabaseServer();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) redirect('/sign-in');
+
+  const revoked = await revokeConnectedApp(user.id, clientId);
+  redirect(revoked ? '/?revoked=app' : '/?error=Could+not+revoke+that+application.');
 };
 
 /**

@@ -116,6 +116,32 @@ export const POST = async (request: Request): Promise<Response> => {
       return oauthError('invalid_grant', 'The code_verifier does not match the challenge.');
     }
 
+    // Issued through a function that also records which grant this code made,
+    // so the code presented again revokes it (20261129130000). The plain
+    // insert below is the same PGRST202 fallback as the refresh path, for the
+    // window before that migration is applied.
+    const accessToken = newSecret('at');
+    const refreshToken = newSecret('rt');
+    const linked = await db.rpc('issue_from_code', {
+      p_code_hash: hash(code),
+      p_client_id: clientId,
+      p_user_id: row.user_id as string,
+      p_token_hash: hash(accessToken),
+      p_refresh_hash: hash(refreshToken),
+      p_access_expires_at: new Date(Date.now() + TOKEN_TTL_MS).toISOString(),
+    });
+    if (linked.error?.code !== 'PGRST202') {
+      return linked.error
+        ? oauthError('server_error', 'Could not issue a token.', 500)
+        : json({
+            access_token: accessToken,
+            token_type: 'Bearer',
+            expires_in: Math.floor(TOKEN_TTL_MS / 1000),
+            refresh_token: refreshToken,
+            scope: SCOPE,
+          });
+    }
+
     const issued = await issue(row.user_id as string, clientId);
     return issued === null
       ? oauthError('server_error', 'Could not issue a token.', 500)
@@ -126,6 +152,50 @@ export const POST = async (request: Request): Promise<Response> => {
     const presented = params.get('refresh_token') ?? '';
     if (!presented) return oauthError('invalid_request', 'refresh_token is required.');
 
+    // One function, so the old row is gone only if the new one was written:
+    // the two-step path below lost the grant whenever the insert failed. It
+    // also recognises a refresh token presented after it was already
+    // exchanged, and revokes that grant's whole line (see
+    // 20261129130000_oauth_grant_lifecycle.sql for why a retry within two
+    // minutes is spared).
+    const accessToken = newSecret('at');
+    const refreshToken = newSecret('rt');
+    const rotated = await db.rpc('rotate_oauth_refresh', {
+      p_refresh_hash: hash(presented),
+      p_client_id: clientId,
+      p_token_hash: hash(accessToken),
+      p_new_refresh_hash: hash(refreshToken),
+      p_access_expires_at: new Date(Date.now() + TOKEN_TTL_MS).toISOString(),
+    });
+
+    if (rotated.error?.code !== 'PGRST202') {
+      if (rotated.error) return oauthError('server_error', 'Could not refresh the token.', 500);
+      const row = (Array.isArray(rotated.data) ? rotated.data[0] : rotated.data) as
+        { outcome: string; grant_user_id: string | null } | undefined;
+      if (row?.outcome === 'reused') {
+        // Someone holds a copy of a token this client already exchanged. The
+        // grant is revoked; the person will be asked to connect again.
+        console.error(
+          `[oauth] refresh token reused after rotation; revoked the grant for user ${row.grant_user_id} on client ${clientId}`,
+        );
+      }
+      if (row?.outcome !== 'rotated') {
+        return oauthError('invalid_grant', 'The refresh token is not valid.');
+      }
+      return json({
+        access_token: accessToken,
+        token_type: 'Bearer',
+        expires_in: Math.floor(TOKEN_TTL_MS / 1000),
+        refresh_token: refreshToken,
+        scope: SCOPE,
+      });
+    }
+
+    // PGRST202: the function does not exist yet, because this code reached
+    // production before its migration did. The old path keeps every connected
+    // client refreshing in that window rather than locking them out. Remove
+    // once 20261129130000 is applied everywhere.
+    //
     // Deleted as it is spent, so one refresh token buys exactly one rotation.
     const { data, error } = await db
       .from('oauth_tokens')
