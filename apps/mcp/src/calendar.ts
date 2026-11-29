@@ -735,7 +735,41 @@ const fetchForDeletion = async (
     `/calendars/${encodeURIComponent(calendarId)}/events/${encodeURIComponent(eventId)}`,
     token,
   );
-  return (await res.json()) as CalendarEvent;
+  // The prefix says this tool once made an event with this id, not that what is
+  // there now is still only that: the organiser of an event made with
+  // artist-mcp can add guests in Google Calendar, and each guest's copy keeps
+  // the id; the musician can make one repeat. A reschedule deletes the
+  // original, so it is refused for what any delete is refused for. It checked
+  // the prefix alone until the 2026-11-29 review.
+  return refuseUnchangeable((await res.json()) as CalendarEvent, verb);
+};
+
+/**
+ * The events no change or removal should reach, whoever made them: someone
+ * else's invitation, a whole recurring series, and an entry that is not an
+ * ordinary event. Shared by every path that writes to an existing event, so
+ * none of them can skip it.
+ */
+const refuseUnchangeable = (event: CalendarEvent, verb: string): CalendarEvent => {
+  // Your copy of someone else's invitation. Editing it changes nothing for
+  // them, and deleting it is declining, which is a message to the organiser.
+  if (event.organizer?.self === false && (event.attendees ?? []).some((a) => a.self)) {
+    throw failure(
+      `That event is an invitation from ${event.organizer.displayName ?? event.organizer.email ?? 'someone else'}, ` +
+        `so it cannot be ${verb} here. Respond to it in Google Calendar.`,
+    );
+  }
+  if (event.recurrence) {
+    throw failure(
+      `That is a whole recurring series, which cannot be ${verb} here: a mistake ` +
+        'would rewrite every occurrence at once. Name one occurrence instead; ' +
+        'list_events returns them separately.',
+    );
+  }
+  if (event.eventType && event.eventType !== 'default') {
+    throw failure(`That is a ${event.eventType} entry, not an ordinary event, so it cannot be ${verb} here.`);
+  }
+  return event;
 };
 
 /**
@@ -807,27 +841,7 @@ const fetchForChange = async (
     `/calendars/${encodeURIComponent(calendarId)}/events/${encodeURIComponent(eventId)}`,
     token,
   );
-  const event = (await res.json()) as CalendarEvent;
-
-  // Your copy of someone else's invitation. Editing it changes nothing for
-  // them, and deleting it is declining, which is a message to the organiser.
-  if (event.organizer?.self === false && (event.attendees ?? []).some((a) => a.self)) {
-    throw failure(
-      `That event is an invitation from ${event.organizer.displayName ?? event.organizer.email ?? 'someone else'}, ` +
-        `so it cannot be ${verb} here. Respond to it in Google Calendar.`,
-    );
-  }
-  if (event.recurrence) {
-    throw failure(
-      `That is a whole recurring series, which cannot be ${verb} here: a mistake ` +
-        'would rewrite every occurrence at once. Name one occurrence instead; ' +
-        'list_events returns them separately.',
-    );
-  }
-  if (event.eventType && event.eventType !== 'default') {
-    throw failure(`That is a ${event.eventType} entry, not an ordinary event, so it cannot be ${verb} here.`);
-  }
-  return event;
+  return refuseUnchangeable((await res.json()) as CalendarEvent, verb);
 };
 
 /**
