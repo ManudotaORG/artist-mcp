@@ -109,8 +109,8 @@ const isUrgent = (task: ShownTask): boolean =>
   [task.text, ...Object.values(task.cells ?? {})].some((part) => URGENT.test(part));
 
 /**
- * Place the open tasks. `open` is the view's open list, which leaves out done
- * and unsettled tasks already; `today` is Ruben's day, in Vienna.
+ * Place the open tasks. `open` already leaves out done and unsettled tasks;
+ * `today` is the musician's day, in Vienna.
  */
 export const buildTimeline = (open: ShownTask[], today: Day): Timeline => {
   const available = open.some((t) => t.cells !== null);
@@ -168,7 +168,7 @@ export const buildTimeline = (open: ShownTask[], today: Day): Timeline => {
 export const viennaToday = (now: Date = new Date()): Day =>
   new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Vienna' }).format(now);
 
-/** A Day as Ruben writes it: 01.09.2026. */
+/** A Day as the musician writes it: 01.09.2026. */
 export const germanDay = (d: Day): string => `${d.slice(8, 10)}.${d.slice(5, 7)}.${d.slice(0, 4)}`;
 
 /** Lanes, so two tasks of one project on overlapping days do not cover each other. */
@@ -198,9 +198,8 @@ export const dueByToday = (timeline: Timeline): PlacedTask[] =>
 
 /**
  * The same name typed with or without its accents, in another case, or with
- * extra spaces: "Ruben" and "Rubén" are one person. Nothing else is merged —
- * "Ruben, Büro" stays apart from "Ruben", because deciding those overlap is
- * reading, not spelling.
+ * extra spaces: "Rene" and "René" are one person. "Rene, Büro" stays apart from
+ * "Rene": deciding those overlap is reading, not spelling.
  */
 export const personKey = (name: string): string =>
   name.normalize('NFD').replace(/\p{M}/gu, '').replace(/\s+/g, ' ').trim().toLocaleLowerCase('de');
@@ -210,8 +209,8 @@ const hasAccent = (name: string): boolean =>
 
 /**
  * Group by `personKey`, labelled with one spelling: one without accents where
- * the pages use one ("Ruben" over "Rubén"), then the most used, then the first
- * seen. A name only ever written with an umlaut keeps it.
+ * the pages use one, then the most used, then the first seen. A name only ever
+ * written with an umlaut keeps it.
  */
 export const byPerson = <T>(items: { name: string; item: T }[]): { who: string; items: T[] }[] => {
   const groups = new Map<string, { counts: Map<string, number>; items: T[] }>();
@@ -235,9 +234,8 @@ export type PersonGroup = { who: string; tasks: ShownTask[] };
 
 /**
  * Menschen (0020): open tasks grouped by the `Verantwortlich` cell as written,
- * with only spelling variants merged (`personKey`). Names are not split out of
- * a cell: "Büro" and "Ruben, Büro" are two groups. Tasks with no such cell are
- * counted, not grouped.
+ * with only spelling variants merged. "Büro" and "Rene, Büro" are two groups;
+ * tasks with no such cell are counted, not grouped.
  */
 export const byResponsible = (open: ShownTask[]): { groups: PersonGroup[]; without: number } => {
   const named: { name: string; item: ShownTask }[] = [];

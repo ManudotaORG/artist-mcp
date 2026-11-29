@@ -4,16 +4,9 @@ import { createHash, randomBytes } from 'node:crypto';
 import { getSiteUrl } from '@/lib/siteUrl';
 
 /**
- * The authorization server, existing because ChatGPT offers no other way in.
- *
- * Its connector settings are OAuth, none, or mixed. A bearer key in a header is
- * not among them, and "none" would put a URL that reads someone's mail and
- * calendar on the open internet. So the protocol plumbing below is not
- * enthusiasm for OAuth; it is the only option that is not a data leak.
- *
- * Resource server and authorization server are the same deployment. They are
- * separate roles in the spec and could be separate services, but there is one
- * app here and pretending otherwise would add indirection with no reader.
+ * The authorization server: ChatGPT's connectors offer OAuth or no
+ * authentication, and none would put a URL that reads mail on the open
+ * internet. Resource and authorization server are one deployment.
  */
 
 /** Long enough that guessing is not a strategy, short enough to paste. */
@@ -36,22 +29,15 @@ export const newSecret = (prefix: string): string =>
 export const hash = (value: string): string => createHash('sha256').update(value).digest('hex');
 
 /**
- * A redirect_uri is only acceptable if it was registered, compared whole.
- *
- * Prefix matching is the classic way to get this wrong: a client registering
- * `https://example.com/cb` would accept `https://example.com/cb.evil.test`,
- * and the authorization code goes to the attacker. Exact match, or nothing.
+ * A redirect_uri must match a registered one whole; prefix matching would
+ * accept `https://example.com/cb.evil.test`.
  */
 export const redirectAllowed = (registered: string[], candidate: string): boolean =>
   registered.includes(candidate);
 
 /**
- * RFC 7636 S256 only.
- *
- * The spec permits "plain", where the verifier is sent as the challenge. That
- * defeats the point — anyone who saw the authorization request can replay it —
- * so it is not offered, and a client asking for it is refused rather than
- * silently downgraded.
+ * RFC 7636 S256 only; "plain" can be replayed by anyone who saw the request, so
+ * it is refused.
  */
 export const verifierMatches = (verifier: string, challenge: string): boolean =>
   createHash('sha256').update(verifier).digest('base64url') === challenge;

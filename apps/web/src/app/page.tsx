@@ -213,13 +213,6 @@ const PublicHome = ({ installChannel }: PublicHomeProps) => (
           workflow playbooks, and return one useful next result in chat.
         </Typography>
       </div>
-      {/*
-        A sign-in form stood here. It offered something nobody could take:
-        signup is closed, so every visitor who tried it got an error, which is a
-        worse front page than one that simply says how this works. Hosted access
-        is arranged with named people, and the honest way to say that is a
-        sentence rather than a button that refuses.
-      */}
       <aside className="self-end border border-signal-cyan p-5">
         <Typography as="h2" variant="label" color="cyan">
           RUNS ON YOUR MACHINE
@@ -366,28 +359,14 @@ const PROVIDER_LABEL: Record<string, string> = {
 };
 
 /**
- * What this account has connected, and what it means.
- *
- * Read with the signed-in user's own session rather than the service role: RLS
- * already scopes connections to their owner, so the weaker credential is
- * sufficient and cannot be pointed at anyone else. Only the provider and the
- * date are read — the token column is ciphertext and there is no reason for
- * this page to hold it even briefly.
+ * What this account has connected, read with the user's own session (RLS scopes
+ * it to its owner): the provider and the date, never the ciphertext.
  */
 /**
- * The writes this hosted account may be given, as one decision.
- *
- * Off by default and shown as off: a reader who has never thought about this
- * should be able to see that nothing can change anything without their doing
- * something. The reconnect is stated rather than implied, because a grant that
- * silently does nothing until an unrelated step is worse than no grant — and
- * there are two connections to renew now, which is exactly the sort of detail a
- * user is entitled to be told rather than left to discover.
- *
- * Every limit named here is a real one and none of them is this page's to keep.
- * Since 0013 a calendar event you made can be changed or removed, only after the
- * change is shown and confirmed; a OneNote page cannot be edited or deleted by anything, including the
- * tool that made it, because the permission cannot express it.
+ * The writes this hosted account may be given, as one decision: off by default
+ * and shown as off, with the reconnect stated, since a grant takes effect only
+ * on renewed connections. A OneNote page the musician wrote can never be
+ * changed, and no page is ever deleted.
  */
 const Writes = ({ granted, connected }: { granted: boolean; connected: Set<string> }) => (
   <div className="mt-3 border border-foreground p-3">
@@ -421,11 +400,7 @@ type ConnectedAppsProps = {
   apps: ConnectedApp[];
 };
 
-/**
- * The connector clients this person let in, each with a way back out. Until
- * this existed a grant could not be revoked by anyone, and disconnecting
- * Microsoft and Google left it alive for the day either was reconnected.
- */
+/** The connector clients this person let in, each with a way back out. */
 const ConnectedApps = ({ apps }: ConnectedAppsProps) => (
   <div className="mt-5">
     <Typography variant="small" color="cyan">
@@ -486,10 +461,6 @@ const Connections = ({ connections, mcpUrl, writesGranted, apps }: ConnectionsPr
         INFRASTRUCTURE SO THIS WORKS WHILE YOUR MACHINE IS OFF. A MAINTAINER CAN TECHNICALLY READ
         WHAT THEY REACH.
       </Typography>
-      {/*
-        What is kept besides the tokens, said where the tokens are (0020). The
-        write record held content from the start and nothing here said so.
-      */}
       <Typography variant="small" className="mt-3">
         ALSO KEPT: A RECORD OF EVERY CHANGE THIS TOOL MAKES TO YOUR NOTES OR CALENDAR, INCLUDING
         WHAT IT REPLACED. IF YOU USE THE TASK VIEW, AN ENCRYPTED COPY OF THE TASKS ON YOUR CL
@@ -580,12 +551,6 @@ const Dashboard = ({
   <main className="grid gap-8 py-10">
     <div className="flex flex-wrap items-end justify-between gap-4">
       <div>
-        {/*
-          Called CONNECTION CONSOLE while the hosted design was live, then kept
-          after custody moved to user machines, where it managed nothing. The
-          hosted design is back but different — connections are arranged, not
-          self-served — so the old name would mislead in a new way.
-        */}
         <Typography as="h1" variant="pageTitle" color="yellow">
           YOUR ACCOUNT
         </Typography>
@@ -607,12 +572,6 @@ const Dashboard = ({
       writesGranted={writesGranted}
       apps={apps}
     />
-    {/*
-      A "MICROSOFT CONNECTED" banner lived here, set by a provider callback this
-      app no longer has. Connecting a hosted account is done with a maintainer
-      until that flow exists, so a banner would be reporting on something this
-      page cannot observe.
-    */}
     <section className="border-t border-signal-cyan pt-5">
       <Typography as="h2" variant="sectionTitle" color="yellow">
         INSTALL CLAUDE DESKTOP
@@ -657,17 +616,13 @@ const Home = async ({ searchParams }: HomeProps) => {
     data: { user },
   } = await supabase.auth.getUser();
 
-  // Scoped by RLS to whoever is signed in, so the session's own credential is
-  // enough and cannot be aimed at another account. Only the provider and the
-  // date are selected; the token column is ciphertext this page has no use for.
+  // Scoped by RLS to the signed-in user; only provider and date are selected.
   const { data: connections } = user
     ? await supabase.from('connections').select('provider, updated_at')
     : { data: [] };
 
-  // The grant is read with the service role, because the function that reads it
-  // is revoked from `authenticated` on purpose: what an account may do must not
-  // be readable with the key the browser holds. The user id comes from the
-  // session, so this can only ever describe the caller.
+  // Read with the service role, since `write_grants_for` is closed to
+  // `authenticated`; the user id comes from the session.
   const writesGranted = user ? (await writeGrantsFor(user.id)).length > 0 : false;
 
   // Same reasoning: the token table is closed to the browser, and the id is
@@ -685,10 +640,6 @@ const Home = async ({ searchParams }: HomeProps) => {
           : revoked === 'app'
             ? 'APP REVOKED. IT CAN NO LONGER REACH YOUR ACCOUNT.'
             : undefined;
-  // Filtered by provider, and never with maybeSingle across the whole table:
-  // a user may now hold a row per provider, and an unfiltered single-row read
-  // both attributed whichever row existed to Microsoft and failed outright
-  // (PGRST116) once two were connected.
   const deployment = await getDeploymentMetadata();
   const installChannel: InstallChannel = deployment?.environment ?? 'local';
 

@@ -1,12 +1,7 @@
 /**
- * What the hosted task view shows, built from the stored snapshot (0020).
- *
- * Pure: no database, no network, no `@/` imports, so the node tests in
- * `scripts/` can run it directly. Everything here is arrangement — grouping,
- * counting, comparing with what was last seen. Nothing is judged: no person or
- * kind of work is inferred. Dates are read only by `task-timeline.ts`, for the
- * Zeitplan (0021), and only from a cell. The tasks are what `pageTasks`
- * returned, in the page's own words.
+ * What the hosted task view shows, built from the stored snapshot (0020). Pure,
+ * so the node tests run it directly. Arrangement only: nothing is judged, and
+ * dates are read only by `task-timeline.ts`, from a cell.
  */
 import { createHash } from 'node:crypto';
 import type { DelegatedTask, PageTask, PageTasks } from '@manudota/artist-mcp/tasks';
@@ -56,7 +51,7 @@ export type Snapshot = {
   pages: SnapshotPage[];
 };
 
-/** The views Ruben named, plus Zu klären, which an unsettled task needs. */
+/** The views the musician named, plus Zu klären, which an unsettled task needs. */
 export const VIEWS = [
   { id: 'heute', label: 'Heute' },
   { id: 'neu', label: 'Neu' },
@@ -132,10 +127,8 @@ export type TaskView = {
 };
 
 /**
- * A task's identity, for Neu: its page and its text, with case and whitespace
- * ignored. A task has no id of its own, so a reworded task is a new one and
- * the view says so. Hashed, because the key is compared and never shown, and a
- * second copy of the text kept for comparison would be a copy for nothing.
+ * A task's identity, for Neu: its page and its text, case and whitespace
+ * ignored, hashed. A reworded task is a new one.
  */
 export const taskKey = (pageId: string, text: string): string =>
   createHash('sha256')
@@ -246,7 +239,7 @@ export const buildTaskView = (snapshot: Snapshot): TaskView => {
   };
 };
 
-/** A time as Ruben reads it: Vienna, German. */
+/** A time as the musician reads it: Vienna, German. */
 export const viennaTime = (iso: string): string =>
   new Intl.DateTimeFormat('de-AT', {
     timeZone: 'Europe/Vienna',
@@ -270,10 +263,8 @@ export const pageLinks = (page: Pick<SnapshotPage, 'web_url' | 'client_url'>) =>
 
 /**
  * Offer a tick box on every open and unsettled task (0023), for a user who
- * holds `onenote-edit`. Ticking an unsettled task is how it is settled as
- * done. Handovers are already counted done, and a page that was not read has
- * no tasks to show. Marks the shared task objects in place, so every view
- * built from them — Neu, the date views, the Zeitplan — carries the box.
+ * holds `onenote-edit`. Marks the shared task objects, so every view carries
+ * the box.
  */
 export const allowTicks = (view: TaskView): void => {
   for (const group of view.projects) {

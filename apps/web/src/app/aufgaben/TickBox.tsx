@@ -9,7 +9,7 @@ import { tickOne, undoOne } from './actions';
 
 /**
  * The box beside an open task (0023): one click ticks it done in OneNote, in
- * one call, and "Rückgängig" takes that tick back through undo_write. Ruben's
+ * one call, and "Rückgängig" takes that tick back through undo_write. The musician's
  * click is the yes (0019 decision 1), so nothing asks first.
  *
  * A plain form posting to a server action, so it works before this script has

@@ -7,13 +7,9 @@ import { supabaseServer } from '@/lib/supabase/server';
 import { supabaseAdmin } from '@/lib/supabase/admin';
 
 /**
- * Where the provider sends the person back, and where the token becomes ours to
- * keep.
- *
- * Three things are checked before anything is stored, and each closes a
- * different hole: the person is signed in (whose connection is this), the state
- * matches the cookie (did we start this flow), and the provider in the cookie
- * matches the route (a code for one provider must not be redeemed as another).
+ * Where the provider sends the person back and the token is stored. Checked
+ * first: the person is signed in, the state matches the cookie, and the
+ * cookie's provider matches the route.
  */
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -60,9 +56,7 @@ export const GET = async (
   if (handoff === null) return fail('That connection attempt expired. Try again.');
 
   const state = search.get('state');
-  // Constant-time is unnecessary — an attacker who can read the cookie has
-  // already won — but the comparison must happen, and against the value we
-  // issued rather than anything in the URL.
+  // Compared against the value we issued, not anything in the URL.
   if (!state || state !== handoff.state) return fail('The connection could not be verified.');
   if (handoff.provider !== provider) return fail('The connection could not be verified.');
 
@@ -92,9 +86,7 @@ export const GET = async (
     return fail(err instanceof Error ? err.message : String(err));
   }
 
-  // No refresh token means the connection would work until the access token
-  // expired and then fail silently — the exact failure this project keeps
-  // warning about. Better to refuse now and say why.
+  // No refresh token would fail silently within the hour, so it is refused now.
   if (refreshToken === undefined) {
     return fail(
       `${provider} returned no refresh token, so this connection could not outlive the hour. ` +

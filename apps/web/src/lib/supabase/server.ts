@@ -20,8 +20,7 @@ export const supabaseServer = async () => {
               cookieStore.set(name, value, options);
             }
           } catch {
-            // Called from a Server Component, where cookies are read-only.
-            // Middleware refreshes the session, so this is safe to ignore.
+            // Read-only in Server Components.
           }
         },
       },

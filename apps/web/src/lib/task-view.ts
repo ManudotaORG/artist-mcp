@@ -10,12 +10,9 @@ import { SINCE_OVERLAP_MS, listNotebookTasks, readTaskPages } from '@/lib/task-r
 import { buildTaskView, type Snapshot } from '@/lib/task-view-model';
 
 /**
- * The hosted task view's store and refresh (0020).
- *
- * Every function takes the user id from its caller, which takes it from the
- * signed-in session — never from a form. The snapshot is read and written only
- * through service-role functions, the task text encrypted with the same key the
- * tokens are, so a dump of the database yields none of it.
+ * The hosted task view's store and refresh (0020). The user id comes from the
+ * caller's session, never from a form; the snapshot goes through service-role
+ * functions, its task text encrypted.
  */
 
 /** Under sixty, by enough to store what was read. As the MCP route's budget. */
@@ -214,9 +211,8 @@ export const markSeen = async (userId: string, keys: string[]): Promise<void> =>
   if (error) throw new Error(error.message);
 };
 
-// ---------------------------------------------------------------------------
-// Ticking a task done from the view (0023). The logic is in task-tick-view.ts;
-// this binds it to one signed-in user.
+// Ticking from the view (0023), bound to one signed-in user; the logic is in
+// task-tick-view.ts.
 
 export type { TickState } from '@/lib/task-tick-view';
 
