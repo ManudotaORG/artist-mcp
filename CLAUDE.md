@@ -211,6 +211,10 @@ docs/           the brief
   keeping one. `WRITE_CAPABILITIES` has the same kind of guard in
   `test/grants` — it did not until #117, so a capability could be added with
   the suite staying green.
+  Each tool's MCP annotations (`readOnlyHint`, `destructiveHint`) are derived
+  from the same table in `tool-annotations.ts`, so a client's approval step
+  sees a read as a read; a tool missing from it is described as a destructive
+  write, and `test/tool-annotations` fails on it.
 - **The hosted write switch grants every capability there is.** One question,
   derived from `WRITE_CAPABILITIES` rather than listed, so it cannot come to
   mean less than its label. The edge is that a new capability is covered by
