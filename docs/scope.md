@@ -388,18 +388,26 @@ and asked what the code enforces. Each finding was reproduced on a throwaway
 Postgres 16 with Supabase's roles and default privileges, or against the built
 package, before being triaged. Order is the agreed priority.
 
-- [ ] **4. Phishing through dynamic client registration.** Anyone may register
+- [x] **4. Phishing through dynamic client registration.** Anyone may register
   a client with any name and any https redirect, and the consent screen shows
   the name and not the host. Fix: registration restricted to the redirect hosts
   of the clients in use, and `frame-ancestors 'none'`. The clickjacking half did
   not reproduce: the session cookie is `SameSite=Lax`, so a framed consent page
-  renders signed out.
+  renders signed out. **Shipped in #293, live on 2026-11-29**: production sends
+  `frame-ancestors 'none'` and `X-Frame-Options: DENY`, and refuses an
+  `evil.example` redirect at registration (400); all 10 registered production
+  clients were on allowed hosts beforehand. Still open, from the reviewer's
+  second pass: an attacker can add this server as a connector in their *own*
+  ChatGPT or Claude account and send the musician that genuine authorize URL;
+  whether they get the grant depends on how those clients bind `state`, which
+  is untested. The proposed fix is to refuse authorization unless the person
+  started a connection from the dashboard minutes earlier.
 
 - [ ] **3. OAuth grants are never revoked.** Refresh tokens have no lifetime, a
   disconnect leaves them in `oauth_tokens`, nothing can revoke one, and a failed
   `issue()` after the old refresh row is deleted loses the grant.
 
-- [ ] **1 and 9. The browser roles could write the custody tables, and no test
+- [x] **1 and 9. The browser roles could write the custody tables, and no test
   could see it.** A `for all to authenticated` policy plus Supabase's default
   table privileges let a signed-in user insert their own `mcp_keys` row — which
   `resolve_mcp_key` accepted — and rewrite their own `connections` row. Own rows
@@ -412,7 +420,13 @@ package, before being triaged. Order is the agreed priority.
   Postgres and asserts the effective privilege matrix, the callable functions,
   and that disconnect deletes; the `Database privileges` CI job runs it. Shown
   failing on the code before the fix (four tests) and on the first proposed fix
-  (disconnect). Not ticked: not yet applied to production.
+  (disconnect). **Applied to production on 2026-11-29** with `supabase db push`
+  after a dry run showed it was the only pending migration, and checked there
+  read-only: `authenticated` holds no insert or update on either table, `anon`
+  cannot read `connections`, only `provider` is readable (not the
+  ciphertext), `disconnect_provider` is security definer, the one policy left
+  is select-only, all 6 connections and 4 keys are intact, and a signed-in
+  user's read sees exactly their own 2 rows.
 
 - [ ] **MCP annotations.** No tool sets `readOnlyHint` or `destructiveHint`, so
   a client cannot tell a read from a delete when deciding what to ask a person.
