@@ -1,5 +1,7 @@
 import {
   SCOPE,
+  legacyAccepted,
+  legacyHash,
   TOKEN_TTL_MS,
   hash,
   json,
@@ -52,10 +54,13 @@ const issue = async (userId: string, clientId: string) => {
 
 /**
  * A registered secret must be presented; a public client authenticates with
- * PKCE alone. Compared by hash.
+ * PKCE alone. Compared by hash. A secret stored in the legacy form is still
+ * accepted, with no cutoff (a client secret reaches no one's data), and
+ * rehashed when it matches.
  */
 const clientOk = async (clientId: string, presented: string | null) => {
-  const { data } = await supabaseAdmin()
+  const db = supabaseAdmin();
+  const { data } = await db
     .from('oauth_clients')
     .select('client_id, client_secret_hash')
     .eq('client_id', clientId)
@@ -63,7 +68,14 @@ const clientOk = async (clientId: string, presented: string | null) => {
   if (!data) return false;
   const expected = data.client_secret_hash as string | null;
   if (expected === null) return true;
-  return presented !== null && hash(presented) === expected;
+  if (presented === null) return false;
+  if (hash(presented) === expected) return true;
+  if (legacyHash(presented) !== expected) return false;
+  await db
+    .from('oauth_clients')
+    .update({ client_secret_hash: hash(presented) })
+    .eq('client_id', clientId);
+  return true;
 };
 
 export const POST = async (request: Request): Promise<Response> => {
@@ -93,10 +105,17 @@ export const POST = async (request: Request): Promise<Response> => {
       return oauthError('invalid_request', 'code and code_verifier are required.');
     }
 
-    const { data, error } = await db.rpc('redeem_oauth_code', {
-      p_code_hash: hash(code),
-      p_client_id: clientId,
-    });
+    // A code issued before credentials were HMAC'd is matched by its legacy
+    // hash until the cutoff; codes live five minutes, so this matters only at
+    // deploy time.
+    const redeem = (codeHash: string) =>
+      db.rpc('redeem_oauth_code', { p_code_hash: codeHash, p_client_id: clientId });
+    let codeHash = hash(code);
+    let { data, error } = await redeem(codeHash);
+    if (!error && !(Array.isArray(data) ? data[0] : data) && legacyAccepted()) {
+      codeHash = legacyHash(code);
+      ({ data, error } = await redeem(codeHash));
+    }
     if (error) return oauthError('server_error', error.message, 500);
 
     const row = Array.isArray(data) ? data[0] : data;
@@ -118,7 +137,7 @@ export const POST = async (request: Request): Promise<Response> => {
     const accessToken = newSecret('at');
     const refreshToken = newSecret('rt');
     const linked = await db.rpc('issue_from_code', {
-      p_code_hash: hash(code),
+      p_code_hash: codeHash,
       p_client_id: clientId,
       p_user_id: row.user_id as string,
       p_token_hash: hash(accessToken),
@@ -152,13 +171,21 @@ export const POST = async (request: Request): Promise<Response> => {
     // 20261129130000 for the two-minute window).
     const accessToken = newSecret('at');
     const refreshToken = newSecret('rt');
-    const rotated = await db.rpc('rotate_oauth_refresh', {
-      p_refresh_hash: hash(presented),
-      p_client_id: clientId,
-      p_token_hash: hash(accessToken),
-      p_new_refresh_hash: hash(refreshToken),
-      p_access_expires_at: new Date(Date.now() + TOKEN_TTL_MS).toISOString(),
-    });
+    const rotate = (refreshHash: string) =>
+      db.rpc('rotate_oauth_refresh', {
+        p_refresh_hash: refreshHash,
+        p_client_id: clientId,
+        p_token_hash: hash(accessToken),
+        p_new_refresh_hash: hash(refreshToken),
+        p_access_expires_at: new Date(Date.now() + TOKEN_TTL_MS).toISOString(),
+      });
+    let rotated = await rotate(hash(presented));
+    // A refresh token issued before credentials were HMAC'd, until the cutoff:
+    // rotating it issues HMAC'd tokens, which is the conversion.
+    const firstOutcome = Array.isArray(rotated.data) ? rotated.data[0]?.outcome : undefined;
+    if (!rotated.error && firstOutcome === 'invalid' && legacyAccepted()) {
+      rotated = await rotate(legacyHash(presented));
+    }
 
     if (rotated.error?.code !== 'PGRST202') {
       if (rotated.error) return oauthError('server_error', 'Could not refresh the token.', 500);
@@ -188,7 +215,7 @@ export const POST = async (request: Request): Promise<Response> => {
     const { data, error } = await db
       .from('oauth_tokens')
       .delete()
-      .eq('refresh_hash', hash(presented))
+      .in('refresh_hash', [hash(presented), legacyHash(presented)])
       .eq('client_id', clientId)
       .select('user_id')
       .maybeSingle();

@@ -1,8 +1,11 @@
 # 0024 — Encrypt in Node, and make credentials unforgeable without an app secret
 
 Status: **proposed 2026-11-29; the open questions answered the same day** (see the
-end). Phase 1 is now the HMAC on credentials alone, plus dropping `mcp_keys`.
-Nothing built.
+end). **Phase 1 built 2026-11-29:** credentials are an HMAC under a key derived
+from `TOKEN_ENCRYPTION_KEY` (`apps/web/src/lib/credential-hash.ts`), legacy sha256
+credentials are accepted and rehashed on use until 2026-12-14 (a two-week cutoff,
+by the owner's decision; client secrets have none), and `mcp_keys` is dropped.
+Sealing in Node (A and C) is not built.
 Prompted by findings 6 and 8 of the 2026-11-29 adversarial review (recorded in
 [scope.md](../scope.md)), and by two reproductions made while sizing them that
 show the review understated the problem.

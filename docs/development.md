@@ -184,7 +184,7 @@ record verified results in [scope.md](scope.md).
 
 ## Database
 
-The migrations create `connections`, `mcp_keys`, the OAuth server tables, and
+The migrations create `connections`, the OAuth server tables, and
 the functions that encrypt and decrypt stored tokens. Privileged functions are
 restricted to `service_role`.
 
