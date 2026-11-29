@@ -143,10 +143,10 @@ test('an invitation from someone else is refused, even under the artist prefix',
   await refusedWithoutWriting(
     {
       ...existing,
-      organizer: { email: 'agnes@example.test', displayName: 'Agnes', self: false },
+      organizer: { email: 'agnes@example.test', displayName: 'Anna', self: false },
       attendees: [{ email: 'me@example.test', self: true }, { email: 'agnes@example.test' }],
     },
-    /invitation from Agnes, so it cannot be rescheduled here/,
+    /invitation from Anna, so it cannot be rescheduled here/,
   );
 });
 

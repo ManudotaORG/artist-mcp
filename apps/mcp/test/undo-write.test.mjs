@@ -24,7 +24,7 @@ const header =
   '</tr>';
 const task = (text, { done = false, frist = 'UNKNOWN', status = 'UNKNOWN', who = 'Rene' } = {}) =>
   `<tr>${td(`<span data-tag="${done ? 'to-do:completed' : 'to-do'}">${text}</span>`)}${td(who)}${td(frist)}${td(status)}</tr>`;
-const base = [task('Arrangements fertigstellen', { status: 'OFFEN' }), task('Programm an Cornelia', { done: true, status: 'ERLEDIGT' })];
+const base = [task('Arrangements fertigstellen', { status: 'OFFEN' }), task('Programm an Clara', { done: true, status: 'ERLEDIGT' })];
 const table = (rows) => `<table id="${TABLE_ID}" style="border:1px solid;border-collapse:collapse">${header}${rows.join('')}</table>`;
 const page = (body) => `<html><head><title>CL</title></head><body><div id="div:{${G}}{1}">${body}</div></body></html>`;
 
@@ -94,7 +94,7 @@ test('an added row that still reads as written is removed, and every other row k
   assert.equal(n.sent[0].headers['if-match'], 'W/"3"');
   assert.doesNotMatch(content, /Probenplan/, 'the added row is gone');
   assert.match(content, /<p data-tag="to-do">Arrangements fertigstellen<\/p>/);
-  assert.match(content, /<p data-tag="to-do:completed">Programm an Cornelia<\/p>/, 'an existing tick, carried');
+  assert.match(content, /<p data-tag="to-do:completed">Programm an Clara<\/p>/, 'an existing tick, carried');
   assert.equal(result.verified, true);
   assert.match(result.note, /Removed the row this tool added/);
   const undo = l.lines.filter((x) => x.operation === 'undo_append_table_row');
@@ -145,7 +145,7 @@ test('a changed row that still reads as the change left it is put back', async (
   const result = await withFetch(n.fetchImpl, () => undoWrite('t', { write_id: id }, l.record, l.readLog));
   const content = n.sent[0].body[0].content;
   assert.match(content, /<p data-tag="to-do">Vertrag zur&#252;cksenden<\/p>/, 'the tick taken back');
-  assert.match(content, /<p data-tag="to-do:completed">Programm an Cornelia<\/p>/, 'another tick, kept');
+  assert.match(content, /<p data-tag="to-do:completed">Programm an Clara<\/p>/, 'another tick, kept');
   assert.equal(result.verified, true);
   assert.match(result.note, /Put the row back as it was/);
 });
