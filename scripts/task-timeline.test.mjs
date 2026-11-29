@@ -22,7 +22,7 @@ const shown = (text, frist, extra = {}) => ({
   key: text,
   text,
   details: null,
-  cells: frist === undefined ? { Verantwortlich: 'Ruben' } : { Verantwortlich: 'Ruben', Frist: frist },
+  cells: frist === undefined ? { Verantwortlich: 'Rene' } : { Verantwortlich: 'Rene', Frist: frist },
   unsettled: null,
   stale_status: null,
   page,
@@ -124,11 +124,11 @@ test('Fristen orders by the date the page gives, and Heute keeps what is due by 
 test('Menschen groups by the Verantwortlich cell, merging only spellings of one name', () => {
   const who = (text, v) => shown(text, '01.12.2026', { cells: v === null ? { Frist: 'x' } : { Verantwortlich: v } });
   const { groups, without } = byResponsible([
-    who('a', 'Ruben'),
-    who('b', 'Ruben'),
-    who('c', 'Rubén'),
-    who('d', ' ruben '),
-    who('e', 'Ruben, Büro'),
+    who('a', 'Rene'),
+    who('b', 'Rene'),
+    who('c', 'René'),
+    who('d', ' rene '),
+    who('e', 'Rene, Büro'),
     who('f', ''),
     who('g', null),
     shown('h', undefined, { cells: null }),
@@ -136,21 +136,21 @@ test('Menschen groups by the Verantwortlich cell, merging only spellings of one 
   assert.deepEqual(
     groups.map((g) => [g.who, g.tasks.length]),
     [
-      ['Ruben', 4],
+      ['Rene', 4],
       ['(leer)', 1],
-      ['Ruben, Büro', 1],
+      ['Rene, Büro', 1],
     ],
   );
   assert.equal(without, 2);
 });
 
 test('a person key ignores accents, case and spacing, and nothing else', () => {
-  assert.equal(personKey('Rubén'), personKey('ruben'));
+  assert.equal(personKey('René'), personKey('rene'));
   assert.equal(personKey('Katharina  Würgau'), personKey('Katharina Wurgau'));
-  assert.notEqual(personKey('Ruben'), personKey('Ruben, Büro'));
+  assert.notEqual(personKey('Rene'), personKey('Rene, Büro'));
   assert.notEqual(personKey('Daria'), personKey('Dario'));
   const label = (...names) => byPerson(names.map((name, item) => ({ name, item })))[0].who;
-  assert.equal(label('Rubén', 'Rubén', 'Ruben'), 'Ruben', 'the spelling without accents, even when used less');
+  assert.equal(label('René', 'René', 'Rene'), 'Rene', 'the spelling without accents, even when used less');
   assert.equal(label('Würgau'), 'Würgau', 'a name only written with an umlaut keeps it');
-  assert.equal(label('Ruben', 'ruben', 'Ruben'), 'Ruben', 'then the most used');
+  assert.equal(label('Rene', 'rene', 'Rene'), 'Rene', 'then the most used');
 });

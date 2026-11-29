@@ -44,9 +44,8 @@ jobs:
 
 
   # What the migrations leave in force, asked of a real Postgres: the privilege
-  # matrix for anon and authenticated, and that disconnect actually deletes.
-  # The text assertions in hosted-custody.test.mjs cannot see either; see
-  # scripts/db-privileges.test.mjs. Without the variable that test skips, so
+  # matrix for anon and authenticated, and that disconnect actually deletes
+  # (scripts/db-privileges.test.mjs). Without the variable that test skips, so
   # this job is the one place it is guaranteed to run.
   database:
     name: Database privileges

@@ -26,7 +26,7 @@ const page = (id, section, tasks, extra = {}) => ({
 const task = (text, overrides = {}) => ({
   text,
   done: false,
-  details: 'Verantwortlich: Ruben · Frist: 01.12.2026 · Status: OFFEN',
+  details: 'Verantwortlich: Rene · Frist: 01.12.2026 · Status: OFFEN',
   unsettled: null,
   stale_status: null,
   ...overrides,

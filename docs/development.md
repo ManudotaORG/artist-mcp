@@ -192,9 +192,8 @@ restricted to `service_role`.
 grants EXECUTE to `PUBLIC` on new functions, *and* Supabase's default privileges
 on this schema grant it explicitly to `anon` and `authenticated`. Those are
 different grants that look alike, and revoking either alone leaves the function
-callable. An earlier note here said the second revoke was a no-op; that was
-wrong and it produced a real hole (`20260824130000` fixes it).
-`scripts/hosted-custody.test.mjs` asserts all three for every custody function.
+callable. `scripts/db-privileges.test.mjs` asserts what every function is
+actually executable by.
 
 **What a migration says is not what the database enforces.** Supabase's default
 privileges also grant every *table* privilege to `anon` and `authenticated`, so

@@ -21,9 +21,9 @@ const VIDALA =
   '<html><head><title>CL Aufgaben — Vidala</title></head><body><div>' +
   '<p>Die Reise- und Hotelbuchungen warten auf Vertragsabschluss und Gagenbestätigung.</p>' +
   '<table><tr><td><p>Aufgabe</p></td><td><p>Verantwortlich</p></td><td><p>Frist</p></td><td><p>Status</p></td></tr>' +
-  '<tr><td><span data-tag="to-do">Arrangements fertigstellen</span></td><td><p>Ruben</p></td>' +
+  '<tr><td><span data-tag="to-do">Arrangements fertigstellen</span></td><td><p>Rene</p></td>' +
   '<td><p>spätestens 01.11.2026</p></td><td><p>OFFEN</p></td></tr>' +
-  '<tr><td><span data-tag="to-do:completed">Programm an Cornelia</span></td><td><p>Ruben</p></td>' +
+  '<tr><td><span data-tag="to-do:completed">Programm an Cornelia</span></td><td><p>Rene</p></td>' +
   '<td><p>UNKNOWN</p></td><td><p>ERLEDIGT</p></td></tr>' +
   '</table>' +
   '<p>Neu, automatisch ergänzt</p>' +
@@ -35,8 +35,8 @@ test('a table task carries its row, labelled by the header row', () => {
   assert.deepEqual(tasks[0], {
     text: 'Arrangements fertigstellen',
     done: false,
-    details: 'Verantwortlich: Ruben · Frist: spätestens 01.11.2026 · Status: OFFEN',
-    cells: { Verantwortlich: 'Ruben', Frist: 'spätestens 01.11.2026', Status: 'OFFEN' },
+    details: 'Verantwortlich: Rene · Frist: spätestens 01.11.2026 · Status: OFFEN',
+    cells: { Verantwortlich: 'Rene', Frist: 'spätestens 01.11.2026', Status: 'OFFEN' },
     unsettled: null,
     stale_status: null,
   });
@@ -100,10 +100,10 @@ test('a table of facts with no tags is not a problem', () => {
 
 test('a tagged first row means no header, and the labels say so', () => {
   const html =
-    '<body><table><tr><td><span data-tag="to-do">Noten kaufen</span></td><td>Ruben</td></tr></table></body>';
+    '<body><table><tr><td><span data-tag="to-do">Noten kaufen</span></td><td>Rene</td></tr></table></body>';
   const { tasks, problems } = pageTasks(html);
-  assert.equal(tasks[0].details, 'Column 2: Ruben');
-  assert.deepEqual(tasks[0].cells, { 'Column 2': 'Ruben' });
+  assert.equal(tasks[0].details, 'Column 2: Rene');
+  assert.deepEqual(tasks[0].cells, { 'Column 2': 'Rene' });
   assert.ok(problems.some((p) => /no header row/.test(p)));
 });
 
@@ -134,8 +134,8 @@ test('cells keep a value whole that the joined line could not be split back into
 test('a table with no Frist column gives cells without one', () => {
   const html =
     '<body><table><tr><td>Aufgabe</td><td>Verantwortlich</td></tr>' +
-    '<tr><td><span data-tag="to-do">Hotel</span></td><td>Ruben</td></tr></table></body>';
-  assert.deepEqual(pageTasks(html).tasks[0].cells, { Verantwortlich: 'Ruben' });
+    '<tr><td><span data-tag="to-do">Hotel</span></td><td>Rene</td></tr></table></body>';
+  assert.deepEqual(pageTasks(html).tasks[0].cells, { Verantwortlich: 'Rene' });
 });
 
 test('a header used twice keeps both cells, the second by its column', () => {
@@ -148,8 +148,8 @@ test('a header used twice keeps both cells, the second by its column', () => {
 test('a row shorter than its header, as a merged cell leaves it, gives only the cells it has', () => {
   const html =
     '<body><table><tr><td>Aufgabe</td><td>Verantwortlich</td><td>Frist</td></tr>' +
-    '<tr><td><span data-tag="to-do">Saal</span></td><td colspan="2">Ruben, bis 01.12.2026</td></tr></table></body>';
-  assert.deepEqual(pageTasks(html).tasks[0].cells, { Verantwortlich: 'Ruben, bis 01.12.2026' });
+    '<tr><td><span data-tag="to-do">Saal</span></td><td colspan="2">Rene, bis 01.12.2026</td></tr></table></body>';
+  assert.deepEqual(pageTasks(html).tasks[0].cells, { Verantwortlich: 'Rene, bis 01.12.2026' });
 });
 
 // ---------------------------------------------------------------------------
@@ -229,7 +229,7 @@ test('tasks mode reads the one CL Aufgaben page per section, and no other page',
 test('the answer lists open tasks with their rows, and counts the done ones', async () => {
   const { text } = await run({ tasks: true, section: 'Vidala-Tournee' }, { content: () => asHtml(VIDALA) });
   assert.match(text, /## CL Aufgaben — Vidala \(S \/ Vidala-Tournee\)/);
-  assert.match(text, /\[ \] Arrangements fertigstellen\n {4}Verantwortlich: Ruben · Frist: spätestens 01\.11\.2026 · Status: OFFEN/);
+  assert.match(text, /\[ \] Arrangements fertigstellen\n {4}Verantwortlich: Rene · Frist: spätestens 01\.11\.2026 · Status: OFFEN/);
   assert.match(text, /\[ \] Probenplan an die Agentur schicken/);
   assert.doesNotMatch(text, /Programm an Cornelia/);
   assert.match(text, /2 open, 1 done\./);
@@ -364,19 +364,19 @@ test('the answer lists handovers under Delegiert, and counts them apart', async 
 const taskTable = (...rows) =>
   '<body><table>' +
   row('Aufgabe', 'Verantwortlich', 'Frist', 'Status') +
-  rows.map(([task, status]) => `<tr><td><span data-tag="to-do">${task}</span></td><td><p>Ruben</p></td><td><p>UNKNOWN</p></td><td><p>${status}</p></td></tr>`).join('') +
+  rows.map(([task, status]) => `<tr><td><span data-tag="to-do">${task}</span></td><td><p>Rene</p></td><td><p>UNKNOWN</p></td><td><p>${status}</p></td></tr>`).join('') +
   '</table></body>';
 
 test('an open task its row calls done or handed on is unsettled, in the row\'s words', () => {
   const { tasks } = pageTasks(
     taskTable(
-      ['Vertragsdaten an Marzia Donnini schicken', 'OFFEN — am 18.10.2026 von Ruben an Agnes weitergeleitet; eine Zusendung ist nicht belegt'],
-      ['Frage zur Bläserbesetzung beantworten', 'OFFEN — vermutlich erledigt: Antwort von Ruben am 29.09.2026'],
+      ['Vertragsdaten an Marzia Donnini schicken', 'OFFEN — am 18.10.2026 von Rene an Agnes weitergeleitet; eine Zusendung ist nicht belegt'],
+      ['Frage zur Bläserbesetzung beantworten', 'OFFEN — vermutlich erledigt: Antwort von Rene am 29.09.2026'],
       ['Rückmeldung zur Orchesteraufstellung', 'UNGEKLÄRT — das Kästchen ist auf einer anderen Seite abgehakt'],
     ),
   );
   assert.match(tasks[0].unsettled, /an Agnes weitergeleitet/);
-  assert.match(tasks[1].unsettled, /^vermutlich erledigt: Antwort von Ruben/);
+  assert.match(tasks[1].unsettled, /^vermutlich erledigt: Antwort von Rene/);
   assert.match(tasks[2].unsettled, /das Kästchen ist auf einer anderen Seite abgehakt/);
 });
 
@@ -405,12 +405,12 @@ test('a done task is left as it is', () => {
 test('the answer puts unsettled tasks first, says why, and counts them apart', async () => {
   const html = taskTable(
     ['Hotel buchen', 'OFFEN'],
-    ['Vertragsdaten an Marzia Donnini schicken', 'OFFEN — am 18.10.2026 von Ruben an Agnes weitergeleitet'],
+    ['Vertragsdaten an Marzia Donnini schicken', 'OFFEN — am 18.10.2026 von Rene an Agnes weitergeleitet'],
   );
   const { text } = await run({ tasks: true, section: 'Vidala-Tournee' }, { content: () => asHtml(html) });
   const block = text.slice(text.indexOf('## '));
   assert.ok(block.indexOf('Vertragsdaten') < block.indexOf('Hotel buchen'), 'unsettled leads');
-  assert.match(text, /UNSETTLED: the tag says open, the row says "am 18\.10\.2026 von Ruben an Agnes weitergeleitet"\. Not open, done or delegated until the musician settles it\./);
+  assert.match(text, /UNSETTLED: the tag says open, the row says "am 18\.10\.2026 von Rene an Agnes weitergeleitet"\. Not open, done or delegated until the musician settles it\./);
   assert.match(text, /1 open, 1 unsettled, 0 done\./);
   assert.doesNotMatch(text, /Delegiert/, 'an open task is never a handover');
 });

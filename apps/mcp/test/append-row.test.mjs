@@ -30,12 +30,12 @@ const headerRow =
 
 const bodyRows = [
   `<tr${id('tr', 245)}><td style="border:1px solid"><span data-tag="to-do">Arrangements <span style="font-weight:bold">fertig</span>stellen</span></td>` +
-    '<td style="border:1px solid">Ruben</td><td style="border:1px solid">sp&#228;testens <span style="font-style:italic">01.11.2026</span></td>' +
+    '<td style="border:1px solid">Rene</td><td style="border:1px solid">sp&#228;testens <span style="font-style:italic">01.11.2026</span></td>' +
     '<td style="border:1px solid">OFFEN — <span style="color:#c00000">dringend</span></td></tr>',
   `<tr${id('tr', 246)}><td style="border:1px solid"><span data-tag="to-do:completed">Programm an Cornelia</span></td>` +
-    '<td style="border:1px solid">Ruben</td><td style="border:1px solid">UNKNOWN</td><td style="border:1px solid">ERLEDIGT</td></tr>',
+    '<td style="border:1px solid">Rene</td><td style="border:1px solid">UNKNOWN</td><td style="border:1px solid">ERLEDIGT</td></tr>',
   `<tr${id('tr', 247)}><td style="border:1px solid"><span data-tag="to-do">Gage kl&#228;ren</span></td>` +
-    '<td style="border:1px solid"><p style="margin-top:0pt;margin-bottom:0pt">Ruben</p><p style="margin-top:0pt;margin-bottom:0pt">und Agnes</p></td>' +
+    '<td style="border:1px solid"><p style="margin-top:0pt;margin-bottom:0pt">Rene</p><p style="margin-top:0pt;margin-bottom:0pt">und Agnes</p></td>' +
     '<td style="border:1px solid"><br /></td><td style="border:1px solid">siehe <a href="https://example.org/vertrag">Vertrag</a></td></tr>',
 ];
 

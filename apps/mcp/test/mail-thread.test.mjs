@@ -25,7 +25,7 @@ const msg = (id, when, from, body, extra = {}) => ({
     mimeType: extra.html ? 'text/html' : 'text/plain',
     headers: [
       { name: 'From', value: from },
-      { name: 'To', value: 'ruben@example.test' },
+      { name: 'To', value: 'musician@example.test' },
       { name: 'Date', value: new Date(when).toUTCString() },
       { name: 'Subject', value: extra.subject ?? 'Honorar Mittersill' },
     ],
@@ -79,7 +79,7 @@ test('a sentence about writing, with no date, is not mistaken for an attribution
 
 test('an Outlook header block is a cut, rule of underscores included', () => {
   const { text } = stripQuoted(
-    'Bitte 5.000 €.\n\n________________________________\nVon: Agnes <agnes@example.test>\nGesendet: Montag, 3. November 2026 10:15\nAn: Rubén\nBetreff: Honorar\n\nAlt.',
+    'Bitte 5.000 €.\n\n________________________________\nVon: Agnes <agnes@example.test>\nGesendet: Montag, 3. November 2026 10:15\nAn: René\nBetreff: Honorar\n\nAlt.',
   );
   assert.equal(text, 'Bitte 5.000 €.');
 });
@@ -141,9 +141,9 @@ test('a signature after the delimiter is cut', () => {
 test('the thread is read oldest first, and only replies are stripped', async () => {
   const seen = stubThread([
     // Out of order on purpose: Gmail's order is not relied on.
-    msg('m3', 3000, 'Agnes', 'Then 4.800 €, final.\n\nOn Tue, 4 Nov 2026 at 09:00, Rubén wrote:\n> 5.000?'),
+    msg('m3', 3000, 'Agnes', 'Then 4.800 €, final.\n\nOn Tue, 4 Nov 2026 at 09:00, René wrote:\n> 5.000?'),
     msg('m1', 1000, 'Agnes', 'Our offer: 4.000 €.\n\nOn Sun, 2 Nov 2026 at 08:00, Agency wrote:\n> outside history'),
-    msg('m2', 2000, 'Rubén', '5.000?\n\nOn Mon, 3 Nov 2026 at 10:15, Agnes wrote:\n> Our offer: 4.000 €.'),
+    msg('m2', 2000, 'René', '5.000?\n\nOn Mon, 3 Nov 2026 at 10:15, Agnes wrote:\n> Our offer: 4.000 €.'),
   ]);
 
   const thread = await readThread('tok', 't1');
@@ -164,7 +164,7 @@ test('the thread is read oldest first, and only replies are stripped', async () 
 test('a draft is marked, because an unsent reply settles nothing', async () => {
   stubThread([
     msg('m1', 1000, 'Agnes', 'Offer: 4.000 €.'),
-    msg('m2', 2000, 'Rubén', 'Accepted.', { labelIds: ['DRAFT'] }),
+    msg('m2', 2000, 'René', 'Accepted.', { labelIds: ['DRAFT'] }),
   ]);
   const thread = await readThread('tok', 't1');
   assert.equal(thread.messages[1].draft, true);
@@ -177,7 +177,7 @@ test('an HTML-only reply is cut at the Gmail quote container', async () => {
     msg(
       'm2',
       2000,
-      'Rubén',
+      'René',
       '<div>Accepted at 4.500 €.</div><div class="gmail_quote"><div>On Mon, 3 Nov 2026, Agnes wrote:</div><blockquote>Offer</blockquote></div>',
       { html: true },
     ),
@@ -192,7 +192,7 @@ test('an HTML forward inside a quote container is kept', async () => {
     msg(
       'm2',
       2000,
-      'Rubén',
+      'René',
       '<div>FYI</div><div class="gmail_quote"><div>---------- Forwarded message ---------</div><div>Contract: 14 March</div></div>',
       { html: true },
     ),
@@ -247,7 +247,7 @@ const threadMsg = (position, extra = {}) => ({
   position,
   id: `m${position}`,
   from: 'Agnes',
-  to: 'Rubén',
+  to: 'René',
   cc: null,
   date: `${position} Nov 2026`,
   draft: false,
@@ -302,7 +302,7 @@ const email = (id, thread_id) => ({
   thread_id,
   subject: 'Honorar',
   from: 'Agnes',
-  to: 'Rubén',
+  to: 'René',
   cc: null,
   date: '3 Nov 2026',
   snippet: null,
