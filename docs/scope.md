@@ -74,7 +74,7 @@ a fixed pack means every adjustment is a package release.
 - [ ] **Retiring the previews** ([0019](decisions/0019-retiring-the-previews.md), proposed 2026-11-23): the rest of 0015 — first a pure split of `onenote-patch.ts`, then replace and insert on OneNote, then calendar edit and delete of another's event, each commit in one call once it records before writing, guards stale state without a token, and has an `undo_write`; then `preview_onenote_edit` and the tokens go. Unattended writes unchanged. Step 0 done 2026-11-25: `onenote-patch.ts` split into the editing core (1,811 lines), `onenote-rows.ts` and `onenote-undo.ts`, with no behaviour change; the suite passes with only import lines changed, and the boundary guard now scans both new files. Step 1 built 2026-11-25: replace and insert record a pending line (pre-image, what is written, write id) before the `PATCH` and are refused if they cannot, tested; a Microsoft disconnect forgets that user's OneNote lines locally and, through migration `20261125130000`, on hosted, exercised on a throwaway Postgres 16 and applied to production on 2026-11-25. Step 2 built 2026-11-25: `edit_onenote_page` takes `expect` (the element's text, or a table's rows, as read), re-checked against the page before the write and refused whole with what it reads now; optional until step 4, while the token is still required. Step 3 built 2026-11-25: `undo_write` removes an inserted paragraph or heading and puts back what a replace overwrote, a whole table included, each found by what was written and refused once edited since; tested, and verified live locally on the 0009 scratch page (paragraph, insert, whole table, a refused undo under a later edit, a stale `expect`). A test that leaked pending lines into the developer's real write log was fixed on the way. Step 4 built 2026-11-25: `preview_onenote_edit` and the edit token removed, `expect` required for a replace or insert, the border attribute added and a header-row rewrite refused with the house shape, `read_note` gained `all_parts`, and the grant text, bundled `policy:patch` and `CLAUDE.md` updated; the tool list with `onenote-edit` is 25,407 characters, down from 30,188 before 0019. The custom pack's `policy:patch` and `policy:tasks` followed (`8e8e7f6`, synced into `vendor/artist-pack`). Step 4 verified live locally on the 0009 scratch page the same day: a one-call replace, both refusals, the border taking effect, the header rule on OneNote's own markup, `update_row` showing before and after, each undone. Shipped with #278 and verified on hosted the same day through ChatGPT: an append and a one-call replace with `expect` on a new `Claude Test` scratch page, both undone, and production's `write_audit` holding each write's pending and done rows, the replace's pre-image recorded before the write. Decisions taken 2026-11-25 for the OneNote half: the musician's request is the yes, asking first only for a derived change or an ambiguous target; `onenote-edit`'s text loses "after showing" and existing grants are kept (one hosted holder); a Microsoft disconnect forgets that user's OneNote rows, no retention window yet (about 10 MB a year per musician, remedy recorded); elicitation (#155) is not a gate. The calendar half waits on [0022](decisions/0022-google-requires-mcp-for-agents.md)
 - [x] **A section name passed as `section_id` is refused with the way that works** (found 2026-11-25 on hosted, during 0019's check). Asked to create a page "in Claude Test", ChatGPT passed the section's name as `section_id` and got only `section_id is malformed.`, then guessed its way to `source_page`. The cause is that no tool lists section ids: `list_notebooks` names sections, every other id a tool prints is a page's, and only `create_onenote_section` returns one, for a section it just made — while the schema said to pass `section_id` "when the musician named a different section". The refusal now says the value is not an id (a name, where it has a space), that only `create_onenote_section` returns one, and to pass one of the section's pages as `source_page`; the schema says the same. Tested before any request, failing with the old refusal. Not fixed: a page cannot be created by name in a section that has no pages yet, which would need `create_onenote_page` to resolve a section by name.
 
-- [ ] **Usage and performance reviewed** ([usage-and-performance.md](usage-and-performance.md), measured 2026-11-28): the Vercel project used $0.45 in 30 days ($0.02 billed) and the database is 13 MB, so nothing here moves either bill. The proxy now runs only on paths that use the cookie session, tested against Next's own matcher; not ticked until sign-in, `/oauth/authorize` and `/aufgaben` are exercised with a live session and it ships. The Vercel team budget was lowered from $200 to $100 with no pause at the limit, and Supabase (Pro, spend cap on) moved from Nano to Micro at no cost, checked after the restart
+- [x] **Usage and performance reviewed** ([usage-and-performance.md](usage-and-performance.md), measured 2026-11-28): the Vercel project used $0.45 in 30 days ($0.02 billed) and the database is 13 MB, so nothing here moves either bill. The proxy now runs only on paths that use the cookie session, tested against Next's own matcher. **Verified on hosted after #290** (2026-11-28): production logs show `/api/mcp` and `/.well-known` no longer run the proxy while `/` and `/sign-in` still do, and the owner signed in and refreshed `/aufgaben`. `/oauth/authorize` was checked with a throwaway client registered for the purpose (`artist-mcp proxy check`, loopback redirect): signed in, the consent screen ran the proxy and showed the session, and Allow issued one authorization code, which was never exchanged, so no token exists for that client. ChatGPT's own reconnect was not tried. The before-and-after usage comparison is still to run, a week or so after the 21:22 UTC deploy. The Vercel team budget was lowered from $200 to $100 with no pause at the limit, and Supabase (Pro, spend cap on) moved from Nano to Micro at no cost, checked after the restart
 
 Checksums mean something narrower for a local file: derived from the directory as
 it is read, they prove only that it did not change between being listed and being
@@ -380,3 +380,71 @@ Deliberately out of the MVP. Recorded so they aren't rediscovered as surprises.
    a glance then, since this gap was found by checking a tarball rather than by a
    test.
 
+
+## Adversarial review, 2026-11-29
+
+A reviewer read only the code, migrations, CI and tests at `main` @ `128fbff`
+and asked what the code enforces. Each finding was reproduced on a throwaway
+Postgres 16 with Supabase's roles and default privileges, or against the built
+package, before being triaged. Order is the agreed priority.
+
+- [ ] **4. Phishing through dynamic client registration.** Anyone may register
+  a client with any name and any https redirect, and the consent screen shows
+  the name and not the host. Fix: registration restricted to the redirect hosts
+  of the clients in use, and `frame-ancestors 'none'`. The clickjacking half did
+  not reproduce: the session cookie is `SameSite=Lax`, so a framed consent page
+  renders signed out.
+
+- [ ] **3. OAuth grants are never revoked.** Refresh tokens have no lifetime, a
+  disconnect leaves them in `oauth_tokens`, nothing can revoke one, and a failed
+  `issue()` after the old refresh row is deleted loses the grant.
+
+- [ ] **1 and 9. The browser roles could write the custody tables, and no test
+  could see it.** A `for all to authenticated` policy plus Supabase's default
+  table privileges let a signed-in user insert their own `mcp_keys` row — which
+  `resolve_mcp_key` accepted — and rewrite their own `connections` row. Own rows
+  only. Fixed in `20261129120000`: every table privilege revoked from `anon` and
+  `authenticated`, `connections` readable by its owner in `provider` and
+  `updated_at` only, `mcp_keys` with no policy, and `disconnect_provider` made
+  security definer — which it had to be, because it deleted through those same
+  policies, and removing them alone made disconnect report success and keep the
+  tokens. `scripts/db-privileges.test.mjs` applies every migration to a real
+  Postgres and asserts the effective privilege matrix, the callable functions,
+  and that disconnect deletes; the `Database privileges` CI job runs it. Shown
+  failing on the code before the fix (four tests) and on the first proposed fix
+  (disconnect). Not ticked: not yet applied to production.
+
+- [ ] **MCP annotations.** No tool sets `readOnlyHint` or `destructiveHint`, so
+  a client cannot tell a read from a delete when deciding what to ask a person.
+  The confirmation token was shown to be a protocol between the model and
+  itself; keying it would not change that, so the human gate is the client's.
+
+- [ ] **The `artist`-prefixed delete skips the invitation check.** The one-call
+  delete for events this tool created trusts the id prefix alone, so an
+  invitation from someone else whose id happens to carry it is removed without
+  the refusal `fetchForChange` gives every other event.
+
+- [ ] **5. The local refresh races itself.** Concurrent writes share one
+  temp-file name, so one fails with `ENOENT` after a successful exchange (200
+  of 200 rounds). Whether that loses anything depends on a premise this
+  repository states and has not verified: Microsoft's documentation says a used
+  refresh token is *not* revoked, which is also the premise of the hosted lease.
+  Next: a live check on a throwaway account, then either simplify the lease or
+  make this urgent.
+
+- [ ] **8. Note content in `write_audit` is plaintext.** `pre_image` and `wrote`
+  are readable with the service-role key alone, which cannot read the encrypted
+  tokens or task text; a failed record also logs the entry to Vercel. Locally,
+  `writes.log` is created 0644 and protected only by its 0700 directory.
+
+- [ ] **6. The encryption key travels to Postgres on every call.** Under
+  Postgres defaults a failed decrypt logs no parameters; with
+  `log_parameter_max_length_on_error = -1` the key is logged in full. The
+  structural fix is encrypting in Node, with a key id, so the database holds
+  only ciphertext; that would also carry 8.
+
+- [ ] **Smaller, next release:** Supabase error text returned to
+  unauthenticated callers; GitHub Actions pinned by tag in the publishing
+  workflow; the grant check living outside the dispatcher (7). Accepted: the
+  in-process pacer (10), the single vendored pack (11), sign-in revealing
+  whether an address has an account, the development registry override.
