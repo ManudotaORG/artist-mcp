@@ -47,9 +47,11 @@ export const signOut = async () => {
  * Drop a hosted connection.
  *
  * Runs as the signed-in user through disconnect_provider, which is security
- * invoker and scoped by auth.uid() — so this cannot reach anyone else's row
- * even if the argument says otherwise. The key survives a single disconnect and
- * dies with the last connection, which is the rule that migration settled.
+ * definer and scoped by auth.uid() — so this cannot reach anyone else's row
+ * even if the argument says otherwise, while the user themselves holds no
+ * write on the custody tables (20261129120000). The key survives a single
+ * disconnect and dies with the last connection, which is the rule that
+ * migration settled.
  *
  * The stored refresh token is deleted here; it is not revoked at the provider.
  * Nobody holds it afterwards, but only Microsoft's or Google's own account

@@ -380,3 +380,71 @@ Deliberately out of the MVP. Recorded so they aren't rediscovered as surprises.
    a glance then, since this gap was found by checking a tarball rather than by a
    test.
 
+
+## Adversarial review, 2026-11-29
+
+A reviewer read only the code, migrations, CI and tests at `main` @ `128fbff`
+and asked what the code enforces. Each finding was reproduced on a throwaway
+Postgres 16 with Supabase's roles and default privileges, or against the built
+package, before being triaged. Order is the agreed priority.
+
+- [ ] **4. Phishing through dynamic client registration.** Anyone may register
+  a client with any name and any https redirect, and the consent screen shows
+  the name and not the host. Fix: registration restricted to the redirect hosts
+  of the clients in use, and `frame-ancestors 'none'`. The clickjacking half did
+  not reproduce: the session cookie is `SameSite=Lax`, so a framed consent page
+  renders signed out.
+
+- [ ] **3. OAuth grants are never revoked.** Refresh tokens have no lifetime, a
+  disconnect leaves them in `oauth_tokens`, nothing can revoke one, and a failed
+  `issue()` after the old refresh row is deleted loses the grant.
+
+- [ ] **1 and 9. The browser roles could write the custody tables, and no test
+  could see it.** A `for all to authenticated` policy plus Supabase's default
+  table privileges let a signed-in user insert their own `mcp_keys` row — which
+  `resolve_mcp_key` accepted — and rewrite their own `connections` row. Own rows
+  only. Fixed in `20261129120000`: every table privilege revoked from `anon` and
+  `authenticated`, `connections` readable by its owner in `provider` and
+  `updated_at` only, `mcp_keys` with no policy, and `disconnect_provider` made
+  security definer — which it had to be, because it deleted through those same
+  policies, and removing them alone made disconnect report success and keep the
+  tokens. `scripts/db-privileges.test.mjs` applies every migration to a real
+  Postgres and asserts the effective privilege matrix, the callable functions,
+  and that disconnect deletes; the `Database privileges` CI job runs it. Shown
+  failing on the code before the fix (four tests) and on the first proposed fix
+  (disconnect). Not ticked: not yet applied to production.
+
+- [ ] **MCP annotations.** No tool sets `readOnlyHint` or `destructiveHint`, so
+  a client cannot tell a read from a delete when deciding what to ask a person.
+  The confirmation token was shown to be a protocol between the model and
+  itself; keying it would not change that, so the human gate is the client's.
+
+- [ ] **The `artist`-prefixed delete skips the invitation check.** The one-call
+  delete for events this tool created trusts the id prefix alone, so an
+  invitation from someone else whose id happens to carry it is removed without
+  the refusal `fetchForChange` gives every other event.
+
+- [ ] **5. The local refresh races itself.** Concurrent writes share one
+  temp-file name, so one fails with `ENOENT` after a successful exchange (200
+  of 200 rounds). Whether that loses anything depends on a premise this
+  repository states and has not verified: Microsoft's documentation says a used
+  refresh token is *not* revoked, which is also the premise of the hosted lease.
+  Next: a live check on a throwaway account, then either simplify the lease or
+  make this urgent.
+
+- [ ] **8. Note content in `write_audit` is plaintext.** `pre_image` and `wrote`
+  are readable with the service-role key alone, which cannot read the encrypted
+  tokens or task text; a failed record also logs the entry to Vercel. Locally,
+  `writes.log` is created 0644 and protected only by its 0700 directory.
+
+- [ ] **6. The encryption key travels to Postgres on every call.** Under
+  Postgres defaults a failed decrypt logs no parameters; with
+  `log_parameter_max_length_on_error = -1` the key is logged in full. The
+  structural fix is encrypting in Node, with a key id, so the database holds
+  only ciphertext; that would also carry 8.
+
+- [ ] **Smaller, next release:** Supabase error text returned to
+  unauthenticated callers; GitHub Actions pinned by tag in the publishing
+  workflow; the grant check living outside the dispatcher (7). Accepted: the
+  in-process pacer (10), the single vendored pack (11), sign-in revealing
+  whether an address has an account, the development registry override.
