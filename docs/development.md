@@ -84,6 +84,7 @@ working on the package:
 | `TOKEN_ENCRYPTION_KEY`            | Encrypts stored tokens at rest; never stored in the database |
 | `ARTIST_MCP_WEB_MS_CLIENT_ID`/`_SECRET`     | Web OAuth client for connecting Microsoft from the browser. Deliberately the same registration the package uses — see the note in `.env.example` |
 | `ARTIST_MCP_WEB_GOOGLE_CLIENT_ID`/`_SECRET` | Web OAuth client for Google, which is a separate registration from the package's desktop one |
+| `OAUTH_REDIRECT_HOSTS` (optional)  | Comma-separated hosts an OAuth client may redirect to. Unset means ChatGPT's and Claude's (`chatgpt.com`, `claude.ai`, `claude.com`); loopback is always allowed. A client whose callback is elsewhere cannot register or be approved — see `apps/web/src/lib/oauth-redirects.ts` |
 
 Only the `NEXT_PUBLIC_` pair may carry that prefix. Never commit `.env.local`
 or real values.
