@@ -1,6 +1,7 @@
 import 'server-only';
 
 import { createHash, randomBytes } from 'node:crypto';
+import { credentialHash, legacyAccepted, legacyHash } from '@/lib/credential-hash';
 import { getSiteUrl } from '@/lib/siteUrl';
 
 /**
@@ -25,8 +26,13 @@ export const issuer = (): string => getSiteUrl();
 export const newSecret = (prefix: string): string =>
   `${prefix}_${randomBytes(SECRET_BYTES).toString('base64url')}`;
 
-/** Stored form. Never the value itself — a dump must not yield anything presentable. */
-export const hash = (value: string): string => createHash('sha256').update(value).digest('hex');
+/**
+ * Stored form of a credential: an HMAC under a key the database never holds
+ * (credential-hash.ts). Throws when that key is not configured.
+ */
+export const hash = (value: string): string => credentialHash(value);
+
+export { legacyAccepted, legacyHash };
 
 /**
  * A redirect_uri must match a registered one whole; prefix matching would

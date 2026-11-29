@@ -1,13 +1,9 @@
 import 'server-only';
 
-import { createHash } from 'node:crypto';
+import { hash, legacyAccepted, legacyHash } from '@/lib/oauth';
 import { supabaseAdmin } from '@/lib/supabase/admin';
 
-/**
- * Who a hosted request is acting for: a maintainer-issued key, or an OAuth
- * token for clients that cannot send a header. Both resolve to a user id and
- * are compared by hash.
- */
+/** Who a hosted request is acting for: the user its OAuth access token resolves to. */
 
 const BEARER = /^Bearer (.+)$/i;
 
@@ -18,27 +14,30 @@ export const userForRequest = async (request: Request): Promise<string | null> =
   const match = BEARER.exec(header.trim());
   if (match === null) return null;
 
-  const key = match[1].trim();
-  if (key === '') return null;
+  const token = match[1].trim();
+  if (token === '') return null;
 
   // Unconfigured is not authenticated: fail closed, as a 401 rather than a 500.
   let db: ReturnType<typeof supabaseAdmin>;
+  let stored: string;
   try {
     db = supabaseAdmin();
+    stored = hash(token);
   } catch {
     return null;
   }
 
-  const digest = createHash('sha256').update(key).digest('hex');
-
-  // OAuth first, as the common case; both are checked.
-  const oauth = await db.rpc('resolve_oauth_token', { p_token_hash: digest });
-  if (!oauth.error && oauth.data) return oauth.data as string;
-
-  const issued = await db.rpc('resolve_mcp_key', { p_key_hash: digest });
-
+  const found = await db.rpc('resolve_oauth_token', { p_token_hash: stored });
   // A failure to reach the database is not an authenticated request.
-  if (issued.error) return null;
+  if (found.error) return null;
+  if (found.data) return found.data as string;
 
-  return (issued.data as string | null) ?? null;
+  // A token issued before credentials were HMAC'd, until the cutoff: matched by
+  // its old hash and rehashed in place, so the next request finds it directly.
+  if (!legacyAccepted()) return null;
+  const legacy = legacyHash(token);
+  const old = await db.rpc('resolve_oauth_token', { p_token_hash: legacy });
+  if (old.error || !old.data) return null;
+  await db.from('oauth_tokens').update({ token_hash: stored }).eq('token_hash', legacy);
+  return old.data as string;
 };
