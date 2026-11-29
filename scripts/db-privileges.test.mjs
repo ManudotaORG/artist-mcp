@@ -117,7 +117,6 @@ before(() => {
     select public.set_connection('${A}', 'rt-a-microsoft', 'test-key', 'microsoft');
     select public.set_connection('${A}', 'rt-a-google', 'test-key', 'google');
     select public.set_connection('${B}', 'rt-b-microsoft', 'test-key', 'microsoft');
-    insert into public.mcp_keys (user_id, key_hash) values ('${A}', 'hash-a'), ('${B}', 'hash-b');
   `);
 });
 
@@ -201,10 +200,11 @@ test('anon can execute nothing in public, and authenticated only the self-servic
   assert.deepEqual(callable('authenticated'), SELF_SERVICE);
 });
 
-test('a signed-in user cannot mint a key, for themselves or anyone', { skip }, () => {
-  refused(as('authenticated', A, `insert into public.mcp_keys (user_id, key_hash) values ('${A}', 'chosen')`));
-  refused(as('authenticated', A, `insert into public.mcp_keys (user_id, key_hash) values ('${B}', 'chosen')`));
-  refused(as('authenticated', A, `select key_hash from public.mcp_keys`));
+test('there is no key table to mint into: OAuth is the only credential', { skip }, () => {
+  assert.equal(
+    admin(`select to_regclass('public.mcp_keys') is null, to_regprocedure('public.resolve_mcp_key(text)') is null`),
+    't|t',
+  );
 });
 
 test('a signed-in user cannot change or read the custody columns of their own connection', { skip }, () => {
@@ -349,13 +349,12 @@ test('an authorization code presented again revokes the grant issued from it', {
  * that depends on the caller's own rights can report success and keep every
  * token. This asserts the rows are actually gone, and that nobody else's are.
  */
-test('disconnect really deletes: the provider, its task view and write-log rows at once; the key and app grants with the last connection', { skip }, () => {
+test('disconnect really deletes: the provider, its task view and write-log rows at once; the app grants with the last connection', { skip }, () => {
   const rows = () =>
     admin(`
       select coalesce(string_agg(user_id || ':' || provider, ' ' order by user_id, provider), '')
         from public.connections;
-      select coalesce(string_agg(user_id::text, ' ' order by user_id), '') from public.mcp_keys;
-    `).split('\n');
+    `);
 
   const grants = () =>
     admin(`select coalesce(string_agg(user_id::text, ' ' order by user_id), '') from public.oauth_tokens`);
@@ -381,7 +380,7 @@ test('disconnect really deletes: the provider, its task view and write-log rows 
 
   const first = as('authenticated', A, `select public.disconnect_provider('microsoft')`, { commit: true });
   assert.ok(first.ok, first.err);
-  assert.deepEqual(rows(), [`${A}:google ${B}:microsoft`, `${A} ${B}`]);
+  assert.equal(rows(), `${A}:google ${B}:microsoft`);
   assert.deepEqual(traces(), [
     B,
     `${A}:create_calendar_event ${B}:append_row ${B}:create_calendar_event`,
@@ -391,7 +390,7 @@ test('disconnect really deletes: the provider, its task view and write-log rows 
 
   const last = as('authenticated', A, `select public.disconnect_provider('google')`, { commit: true });
   assert.ok(last.ok, last.err);
-  assert.deepEqual(rows(), [`${B}:microsoft`, B]);
+  assert.equal(rows(), `${B}:microsoft`);
   assert.deepEqual(traces(), [B, `${B}:append_row ${B}:create_calendar_event`]);
   // The last takes the connector's access with it, and only this person's.
   assert.equal(grants(), B);

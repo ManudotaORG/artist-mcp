@@ -240,7 +240,7 @@ Important invariants:
 
 ## Hosted credential storage
 
-`connections` and `mcp_keys` are live again. They were kept dormant through the
+`connections` is live again (`mcp_keys` was removed in `20261129140000`). It was kept dormant through the
 period when custody sat on user machines, on the stated bet that hosted access
 would return; [#55](https://github.com/ManudotaORG/artist-mcp/issues/55) is that
 return, and the bet paid — the tables, the pgcrypto functions and the sign-in
@@ -260,8 +260,7 @@ mistake this section exists to prevent:
 | Stored | Protection |
 | --- | --- |
 | `connections.refresh_token`, `.access_token` | `pgp_sym_encrypt`; the key is passed per call and never lives in the database |
-| `mcp_keys.key_hash` | sha256 of a maintainer-issued key; the key itself is shown once and never stored |
-| `oauth_clients`, `oauth_codes`, `oauth_tokens` | RLS with **no policies**, so PostgREST exposes nothing; secrets stored as sha256 |
+| `oauth_clients`, `oauth_codes`, `oauth_tokens` | RLS with **no policies**, so PostgREST exposes nothing; secrets stored as an HMAC under a key derived from `TOKEN_ENCRYPTION_KEY` (0024), so the service role alone cannot mint one. sha256 rows from before are accepted until `LEGACY_CREDENTIALS_UNTIL` (default 2026-12-14) and rehashed on use |
 | `write_grants` | Which write capabilities each hosted user agreed to. RLS with no policies; read and set only through service-role functions (`write_grants_for`) |
 | `task_view_users`, `task_view_notebooks`, `task_view_pages` | The task view's snapshot of the CL Aufgaben pages ([0020](decisions/0020-a-snapshot-of-the-task-pages.md)), kept only for users who open the view and press refresh. Task text is `pgp_sym_encrypt`ed with the token key; titles, section and notebook names, page links, and the hashes `task_view_users.seen_keys` holds for Neu are plain. One row per page, replaced on each read, no history; a tick from the view ([0023](decisions/0023-ticking-from-the-task-view.md)) re-reads that one page through `store_task_page`, which replaces only a page already stored. RLS with no policies; every function service role only, except `forget_my_task_view()`, which the user's own Microsoft disconnect calls. Users are told on the dashboard and before their first refresh |
 | `write_audit` | Every hosted write, **in plain text**: what was written and, for a change to existing content, what it replaced (`pre_image`). Note and calendar content, not credentials, and since 0018 the only way back for an undo. RLS with no policies, insert-only through `record_write`, read through `writes_for`; both service role only. Kept indefinitely while connected (0019, decision 4, which records the remedy if it grows: clear `pre_image` and `wrote` on old rows and keep the rows), except on a disconnect: **a Google disconnect deletes that user's calendar rows** (`forget_my_google_writes`, 0022), because Google's terms forbid keeping its data after disconnect, and **a Microsoft disconnect deletes their OneNote rows** (`forget_my_onenote_writes`, 0019), by the owner's decision rather than anyone's terms. `artist-mcp disconnect google` and `disconnect microsoft` do the same to the local `~/.artist-mcp/writes.log` |
@@ -331,16 +330,13 @@ reconnected through the web page.
 2. They sign in at `/sign-in` (unlinked from the landing page) and connect
    Microsoft and Google themselves at `/`. No maintainer handles their
    credentials.
-3. For a client that can send a header, issue a key:
-   `node scripts/issue-mcp-key.mjs <email> --env <env file>`. Shown once.
-4. For a client that cannot — ChatGPT — they add
+3. They add
    `https://<site>/api/mcp` as a remote MCP server and complete OAuth. Dynamic
    registration is required: ChatGPT registers a redirect URI unique to each
    connector instance, which cannot be known in advance.
 
-Disconnecting the last provider deletes that user's `mcp_keys` rows, by design —
-a key outlives a single disconnect and dies with the last connection. OAuth
-tokens are unaffected and expire on their own.
+Disconnecting the last provider deletes that user's OAuth grants. `mcp_keys` is
+gone (`20261129140000`); OAuth is the only hosted credential.
 
 ### Supabase API keys
 
@@ -374,7 +370,7 @@ dormant thing that shares live state is not dormant.
 `set_connection`, so if it is still unimported it is cleanup rather than a
 considered bet.
 
-The `connections` and `mcp_keys` tables were on this list too, and came back:
+The `connections` table was on this list too, and came back:
 see *Hosted credential storage* above. That is the case for writing down why
 something is kept rather than only that it is.
 
@@ -430,8 +426,8 @@ not apply to the published package, where each user runs their own process
 against their own token file.
 
 1. User A signs into the web app and connects Microsoft.
-2. User A is issued a key with `node scripts/issue-mcp-key.mjs <email>` and can
-   list and read their OneNote pages through `/api/mcp`.
+2. User A connects a client through OAuth and can list and read their OneNote
+   pages through `/api/mcp`.
 3. User B repeats the process with a separate account.
 4. User B sees only user B's notes.
 5. User A cannot read user B's database rows or OneNote content.
