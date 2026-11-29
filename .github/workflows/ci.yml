@@ -43,6 +43,40 @@ jobs:
         run: pnpm test
 
 
+  # What the migrations leave in force, asked of a real Postgres: the privilege
+  # matrix for anon and authenticated, and that disconnect actually deletes.
+  # The text assertions in hosted-custody.test.mjs cannot see either; see
+  # scripts/db-privileges.test.mjs. Without the variable that test skips, so
+  # this job is the one place it is guaranteed to run.
+  database:
+    name: Database privileges
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 15
+    env:
+      ARTIST_MCP_TEST_DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/postgres
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: 26
+
+      - name: Test the database privileges
+        run: node --test scripts/db-privileges.test.mjs
+
   # engines.node is a promise about users' machines, and nothing else here
   # runs on the oldest Node it names: the job above, the release workflow and
   # Vercel all use 26, the newest LTS. This runs the package's own tests on the floor, so the

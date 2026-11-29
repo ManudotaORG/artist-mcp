@@ -195,6 +195,22 @@ callable. An earlier note here said the second revoke was a no-op; that was
 wrong and it produced a real hole (`20260824130000` fixes it).
 `scripts/hosted-custody.test.mjs` asserts all three for every custody function.
 
+**What a migration says is not what the database enforces.** Supabase's default
+privileges also grant every *table* privilege to `anon` and `authenticated`, so
+a policy `for all to authenticated` is a write door for the browser, and an RLS
+delete the policies refuse matches nothing rather than failing.
+`scripts/db-privileges.test.mjs` applies every migration to a real Postgres, on
+`scripts/fixtures/supabase-stub.sql`, and asserts what the browser's roles can
+actually do; the `Database privileges` CI job runs it. Locally, against any
+Postgres you can create a database in:
+
+```bash
+ARTIST_MCP_TEST_DATABASE_URL=postgres://postgres@127.0.0.1:5432/postgres node --test scripts/db-privileges.test.mjs
+```
+
+Without the variable it skips. Add to its allowed lists only on purpose: an
+addition there is a new way into somebody's data.
+
 New tables need RLS enabled even with no policies, because PostgREST serves
 every table in `public` — one without RLS is a public endpoint.
 

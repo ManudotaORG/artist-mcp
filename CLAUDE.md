@@ -186,6 +186,13 @@ docs/           the brief
   problem until the body was surfaced.
 - **Postgres grants EXECUTE to PUBLIC on new functions.** Revoking from `anon`
   and `authenticated` alone is a no-op — revoke from `PUBLIC`.
+- **Supabase grants every table privilege to `anon` and `authenticated`.** A
+  policy `for all to authenticated` is therefore a write door for the browser:
+  it let a user mint their own `mcp_keys` row until `20261129120000`. And an
+  RLS delete the policies refuse matches nothing and raises nothing, so a
+  security-invoker function that deletes custody rows can succeed while
+  deleting none. `scripts/db-privileges.test.mjs` asks a real Postgres; the
+  text checks in `hosted-custody.test.mjs` cannot see either.
 - **Google needs a client secret; Microsoft does not.** Google refuses the token
   exchange for a Desktop client without one, and the client types needing none
   cannot use a loopback redirect. It is served from `/api/client-config`, openly,
