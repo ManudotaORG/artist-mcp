@@ -28,6 +28,24 @@ const nextConfig: NextConfig = {
    * for. RFC 9728 also allows the resource path to be appended, and some
    * clients do that, so both shapes are answered.
    */
+  /**
+   * No page here is meant to be framed. The consent screen is the one that
+   * matters: framed, its ALLOW button is a clickjacking target. The session
+   * cookie being SameSite=Lax already makes a cross-site frame render signed
+   * out, so this is the second lock rather than the only one.
+   */
+  async headers() {
+    return [
+      {
+        source: '/:path*',
+        headers: [
+          { key: 'Content-Security-Policy', value: "frame-ancestors 'none'" },
+          { key: 'X-Frame-Options', value: 'DENY' },
+        ],
+      },
+    ];
+  },
+
   async rewrites() {
     return [
       {
