@@ -3,8 +3,9 @@ import { Typography } from '@/components/ui/Typography';
 import { getDeploymentMetadata } from '@/lib/deployment';
 import { getSiteUrl } from '@/lib/siteUrl';
 import { supabaseServer } from '@/lib/supabase/server';
-import { disconnect, setWriteGrant, signOut } from './actions';
+import { disconnect, revokeApp, setWriteGrant, signOut } from './actions';
 import { writeGrantsFor } from '@/lib/write-grants';
+import { connectedAppsFor, type ConnectedApp } from '@/lib/oauth-grants';
 
 type HomeProps = {
   searchParams: Promise<{
@@ -12,6 +13,7 @@ type HomeProps = {
     connected?: string;
     disconnected?: string;
     writes?: string;
+    revoked?: string;
   }>;
 };
 
@@ -355,6 +357,7 @@ type DashboardProps = {
   connections: Connection[];
   mcpUrl: string;
   writesGranted: boolean;
+  apps: ConnectedApp[];
 };
 
 const PROVIDER_LABEL: Record<string, string> = {
@@ -414,15 +417,62 @@ const Writes = ({ granted, connected }: { granted: boolean; connected: Set<strin
   </div>
 );
 
-const Connections = ({
-  connections,
-  mcpUrl,
-  writesGranted,
-}: {
+type ConnectedAppsProps = {
+  apps: ConnectedApp[];
+};
+
+/**
+ * The connector clients this person let in, each with a way back out. Until
+ * this existed a grant could not be revoked by anyone, and disconnecting
+ * Microsoft and Google left it alive for the day either was reconnected.
+ */
+const ConnectedApps = ({ apps }: ConnectedAppsProps) => (
+  <div className="mt-5">
+    <Typography variant="small" color="cyan">
+      CONNECTED APPS
+    </Typography>
+    {apps.length === 0 ? (
+      <Typography variant="small" className="mt-2">
+        NONE. AN APP APPEARS HERE AFTER YOU ALLOW IT ACCESS.
+      </Typography>
+    ) : (
+      <div className="mt-2 grid gap-3">
+        {apps.map((app) => (
+          <div
+            key={app.client_id}
+            className="flex flex-wrap items-center justify-between gap-3 border border-foreground p-3"
+          >
+            <div>
+              <Typography variant="small">{app.name.toUpperCase()}</Typography>
+              <Typography variant="small">
+                {app.host.toUpperCase()} · LAST ACTIVE {app.since.slice(0, 10)}
+              </Typography>
+            </div>
+            <form action={revokeApp}>
+              <input type="hidden" name="client_id" value={app.client_id} />
+              <Button type="submit" variant="ghost">
+                REVOKE
+              </Button>
+            </form>
+          </div>
+        ))}
+      </div>
+    )}
+    <Typography variant="small" className="mt-2">
+      REVOKING STOPS THAT APP AT ONCE. IT WILL ASK YOU TO ALLOW IT AGAIN. DISCONNECTING BOTH
+      MICROSOFT AND GOOGLE REVOKES EVERY APP.
+    </Typography>
+  </div>
+);
+
+type ConnectionsProps = {
   connections: Connection[];
   mcpUrl: string;
   writesGranted: boolean;
-}) => {
+  apps: ConnectedApp[];
+};
+
+const Connections = ({ connections, mcpUrl, writesGranted, apps }: ConnectionsProps) => {
   const connected = new Map(connections.map((c) => [c.provider, c]));
 
   return (
@@ -507,6 +557,8 @@ const Connections = ({
         </>
       ) : null}
 
+      {connections.length > 0 || apps.length > 0 ? <ConnectedApps apps={apps} /> : null}
+
       <Typography variant="small" className="mt-5">
         DISCONNECTING DELETES THE TOKEN WE HOLD. IT DOES NOT REVOKE IT AT MICROSOFT OR GOOGLE — DO
         THAT IN THEIR OWN SECURITY SETTINGS.
@@ -523,6 +575,7 @@ const Dashboard = ({
   connections,
   mcpUrl,
   writesGranted,
+  apps,
 }: DashboardProps) => (
   <main className="grid gap-8 py-10">
     <div className="flex flex-wrap items-end justify-between gap-4">
@@ -548,7 +601,12 @@ const Dashboard = ({
     </div>
     {error ? <Typography color="red">ERROR: {error}</Typography> : null}
     {notice ? <Typography color="green">{notice}</Typography> : null}
-    <Connections connections={connections} mcpUrl={mcpUrl} writesGranted={writesGranted} />
+    <Connections
+      connections={connections}
+      mcpUrl={mcpUrl}
+      writesGranted={writesGranted}
+      apps={apps}
+    />
     {/*
       A "MICROSOFT CONNECTED" banner lived here, set by a provider callback this
       app no longer has. Connecting a hosted account is done with a maintainer
@@ -593,7 +651,7 @@ const Dashboard = ({
 );
 
 const Home = async ({ searchParams }: HomeProps) => {
-  const { error, connected, disconnected, writes } = await searchParams;
+  const { error, connected, disconnected, writes, revoked } = await searchParams;
   const supabase = await supabaseServer();
   const {
     data: { user },
@@ -612,6 +670,10 @@ const Home = async ({ searchParams }: HomeProps) => {
   // session, so this can only ever describe the caller.
   const writesGranted = user ? (await writeGrantsFor(user.id)).length > 0 : false;
 
+  // Same reasoning: the token table is closed to the browser, and the id is
+  // the session's own.
+  const apps = user ? await connectedAppsFor(user.id) : [];
+
   const notice = connected
     ? `${connected.toUpperCase()} CONNECTED.`
     : disconnected
@@ -620,7 +682,9 @@ const Home = async ({ searchParams }: HomeProps) => {
         ? 'WRITES ALLOWED. RECONNECT YOUR ACCOUNTS FOR IT TO TAKE EFFECT.'
         : writes === 'withdrawn'
           ? 'CALENDAR ENTRIES WITHDRAWN. NOTHING CAN CHANGE YOUR CALENDAR.'
-          : undefined;
+          : revoked === 'app'
+            ? 'APP REVOKED. IT CAN NO LONGER REACH YOUR ACCOUNT.'
+            : undefined;
   // Filtered by provider, and never with maybeSingle across the whole table:
   // a user may now hold a row per provider, and an unfiltered single-row read
   // both attributed whichever row existed to Microsoft and failed outright
@@ -640,6 +704,7 @@ const Home = async ({ searchParams }: HomeProps) => {
           connections={connections ?? []}
           mcpUrl={`${getSiteUrl()}/api/mcp`}
           writesGranted={writesGranted}
+          apps={apps}
         />
       ) : (
         <PublicHome installChannel={installChannel} />
