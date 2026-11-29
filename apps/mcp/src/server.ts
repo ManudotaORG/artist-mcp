@@ -1,11 +1,12 @@
 import { join } from "node:path";
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { McpServer, type RegisteredTool } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
 import { WRITE_CAPABILITIES, isGranted, type WriteCapability } from "./grants.js";
 import { listAgentWorkflows, loadAgentWorkflow, type ResolvedEntry } from "./agents.js";
 import { COLOR_NAMES } from "./calendar.js";
 import { GraphError } from "./client.js";
+import { annotationsFor } from "./tool-annotations.js";
 import { call as localCall, type Operation } from "./dispatch.js";
 import type { DelegatedTask, PageTask, PageTasks } from "./tasks.js";
 import { LEGACY_UPDATE_TARGET, isUpdateTarget, pickTaskPages } from "./task-pages.js";
@@ -1345,7 +1346,19 @@ const createServer = async (
     { instructions },
   );
 
-  server.tool(
+  // Every tool states whether it reads, adds or can destroy, so the client's
+  // approval step has something to go on (tool-annotations.ts). Wrapped once
+  // here rather than written at each registration, so no tool can be
+  // registered without it. Typed as server.tool, so every call site keeps the
+  // parameter inference it had.
+  const register = server.tool.bind(server) as (name: string, ...rest: unknown[]) => RegisteredTool;
+  const tool = ((name: string, ...rest: unknown[]) => {
+    const registered = register(name, ...rest);
+    registered.update({ annotations: annotationsFor(name) });
+    return registered;
+  }) as typeof server.tool;
+
+  tool(
     "list_agent_workflows",
     "List the read-only artist roles, project types, and policies available " +
       "at runtime. Whatever comes back in full is in force as returned and is " +
@@ -1370,7 +1383,7 @@ const createServer = async (
     },
   );
 
-  server.tool(
+  tool(
     "load_agent_workflow",
     "Load one checksummed role, project-type, or policy playbook. This only returns instructions; it never changes OneNote or another service.",
     { workflow_id: z.string().describe("An id returned by list_agent_workflows") },
@@ -1398,7 +1411,7 @@ const createServer = async (
     },
   );
 
-  server.tool(
+  tool(
     "list_notes",
     // The playbook gate lives here, not only in the handshake. Claude Desktop
     // does not deliver the `instructions` field to the model at all — verified
@@ -1637,7 +1650,7 @@ const createServer = async (
     },
   );
 
-  server.tool(
+  tool(
     "map_notes",
     // A third entry point, and often the first: a session may triage a notebook
     // before it lists anything, so gating list_notes alone leaves the survey
@@ -1861,7 +1874,7 @@ const createServer = async (
     },
   );
 
-  server.tool(
+  tool(
     "read_note",
     // Both entry points carry it: an id can be remembered from earlier in a
     // session, so read_note is not always reached through list_notes. See #99.
@@ -2022,7 +2035,7 @@ const createServer = async (
     },
   );
 
-  server.tool(
+  tool(
     "list_emails",
     EVIDENCE_GATE +
       "Search the user's Gmail and list matching messages, newest first, with " +
@@ -2076,7 +2089,7 @@ const createServer = async (
     },
   );
 
-  server.tool(
+  tool(
     "read_email",
     EVIDENCE_GATE +
       "Read one Gmail message in full, including its body. Takes the id from " +
@@ -2136,7 +2149,7 @@ const createServer = async (
     },
   );
 
-  server.tool(
+  tool(
     "read_thread",
     EVIDENCE_GATE +
       "Read a whole Gmail conversation, oldest first, each reply cut to what " +
@@ -2215,7 +2228,7 @@ const createServer = async (
     },
   );
 
-  server.tool(
+  tool(
     "map_gmail_attachment",
     // Gated, and for the same reason reading is. Mapping is not a cheaper look
     // from further away: it downloads the file and runs the extractor over all
@@ -2245,7 +2258,7 @@ const createServer = async (
     },
   );
 
-  server.tool(
+  tool(
     "read_gmail_attachment",
     // The permission sentence leads, and is this tool's alone. A message is not
     // the working unit: reading one is a look into the musician's mail, and one
@@ -2304,7 +2317,7 @@ const createServer = async (
     },
   );
 
-  server.tool(
+  tool(
     "map_page_attachment",
     "Map an attachment on a OneNote page, using an id from read_note. " +
       ATTACHMENT_MAPPING,
@@ -2328,7 +2341,7 @@ const createServer = async (
     },
   );
 
-  server.tool(
+  tool(
     "read_page_attachment",
     // The permission sentence leads, and is this tool's alone. It is the
     // opposite of read_gmail_attachment's on purpose: a file attached to a page is
@@ -2399,7 +2412,7 @@ const createServer = async (
   // visible and deletable by this tool, so the defence is that a wrong one is
   // found and undone: the result carries what the preview used to show.
   if (isGranted(grants, "calendar-create")) {
-    server.tool(
+    tool(
       "create_calendar_event",
       WRITE_CONSENT +
         "Creates ONE event in Google Calendar. It cannot update, move or delete " +
@@ -2479,7 +2492,7 @@ const createServer = async (
   // and inventing `calendar-update` would make every hosted user re-consent for
   // permission they already gave. Absent either grant, the tool is absent.
   if (isGranted(grants, "calendar-create") && isGranted(grants, "calendar-delete")) {
-    server.tool(
+    tool(
       "reschedule_calendar_event",
       WRITE_CONSENT +
         "Replaces ONE event that artist-mcp itself created: it writes the new " +
@@ -2562,7 +2575,7 @@ const createServer = async (
   // created it. The confirmation is a second call to this same tool, not a
   // preview tool beside it: the tool list is paid on every request.
   if (isGranted(grants, "calendar-delete")) {
-    server.tool(
+    tool(
       "delete_calendar_event",
       "Deletes ONE event. An event artist-mcp created goes at once. Any other " +
         "event returns a preview and a confirmation_token and deletes nothing: " +
@@ -2609,7 +2622,7 @@ const createServer = async (
   // 0013: one event changed in place, behind a confirmation bound to its etag.
   // Gated like reschedule on both calendar grants, so no one is asked again.
   if (isGranted(grants, "calendar-create") && isGranted(grants, "calendar-delete")) {
-    server.tool(
+    tool(
       "edit_calendar_event",
       "Changes ONE event in place, including one the musician made: title, " +
         "times, location, notes or colour. Pass only what changes. The first call " +
@@ -2669,7 +2682,7 @@ const createServer = async (
    * shows the page as written and where it landed. See 0003 and 0009.
    */
   if (isGranted(grants, "onenote-create")) {
-    server.tool(
+    tool(
       "create_onenote_page",
       WRITE_CONSENT +
         "Creates ONE new page in OneNote, beside the page it was composed from — " +
@@ -2789,7 +2802,7 @@ const createServer = async (
    * before anything is written. See docs/decisions/0011-creating-sections.md.
    */
   if (isGranted(grants, "onenote-create-section")) {
-    server.tool(
+    tool(
       "create_onenote_section",
       WRITE_CONSENT +
         "Creates ONE new, empty section in a OneNote notebook. It CANNOT rename or " +
@@ -2859,7 +2872,7 @@ const createServer = async (
    * request is phrased. See docs/decisions/0004-onenote-page-maintenance.md.
    */
   if (isGranted(grants, "onenote-edit")) {
-    server.tool(
+    tool(
       "edit_onenote_page",
       "Changes ONE page that artist-mcp itself created, in one call — it CANNOT touch a page the musician wrote or one another app created (Microsoft refuses those) and it never deletes a page. " +
         "In a conversation the musician's request is the yes: do it and report what the result says. Ask first, in words, only for a change you worked out yourself (a value from a mail, a tidy-up nobody asked for) or when the request does not pin down the target — two elements that could be the one meant, or a table replace that would change more than they named. " +
@@ -2930,7 +2943,7 @@ const createServer = async (
 
 
   if (isGranted(grants, "onenote-edit")) {
-    server.tool(
+    tool(
       "undo_write",
       "Reverses one write this tool made to a OneNote page, by the write id its result named " +
         "(\"Recorded as write …\"): removes a row or line it added or inserted, puts back a row it changed, " +
@@ -2952,7 +2965,7 @@ const createServer = async (
     );
   }
 
-  server.tool(
+  tool(
     "list_calendars",
     "Call this before concluding that something is NOT in the calendar. A search of one calendar that finds nothing is not evidence of absence — it is evidence about one calendar. Gigs commonly sit on a band, venue or shared calendar rather than the primary one. " +
       "Lists the Google calendars this musician has, with which one is primary " +
@@ -3015,7 +3028,7 @@ const createServer = async (
     },
   );
 
-  server.tool(
+  tool(
     "list_events",
     EVIDENCE_GATE +
       "List Google Calendar events in a time window, earliest first. Calendar is " +
@@ -3115,7 +3128,7 @@ const createServer = async (
     },
   );
 
-  server.tool(
+  tool(
     "read_event",
     EVIDENCE_GATE +
       "Read one Google Calendar event in full, including description and " +
