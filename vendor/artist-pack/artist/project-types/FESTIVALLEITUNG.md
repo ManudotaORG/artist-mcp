@@ -6,12 +6,8 @@ One festival Ruben directs, or one edition of it. He is neither engaged nor a
 guest: the appointment is the arrangement, and it covers work he conducts
 himself as well as productions he does not conduct but is answerable for.
 
-The working unit is the project as the notebook records it, usually gathered on
-a `CL` page — `CL Aufgaben`, but also `CL Status & Termine`, `CL Konditionen`,
-`CL Abrechnungsoptionen` and others; the notebooks name them differently. Whatever it is gathered on, updates and tasks go on its CL Aufgaben page (`policy:intake`).
-A project without one may still be a full working unit;
-what decides is whether the section records enough to work from. Where it
-records almost nothing, say the project is too thin to classify and ask.
+The working unit is the project as its section records it, gathered on its
+`CL` pages; updates and tasks go on its CL Aufgaben page (`policy:intake`).
 
 ## Classifying a project into this category
 
