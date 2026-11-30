@@ -2,10 +2,16 @@
 
 Status: **proposed 2026-11-29; the open questions answered the same day** (see the
 end). **Phase 1 built 2026-11-29:** credentials are an HMAC under a key derived
-from `TOKEN_ENCRYPTION_KEY` (`apps/web/src/lib/credential-hash.ts`), legacy sha256
-credentials are accepted and rehashed on use until 2026-12-14 (a two-week cutoff,
-by the owner's decision; client secrets have none), and `mcp_keys` is dropped.
-Sealing in Node (A and C) is not built.
+from `TOKEN_ENCRYPTION_KEY` (`apps/web/src/lib/credential-hash.ts`), and `mcp_keys`
+is dropped. **The sha256 fallback for user credentials is gone (2026-11-29),**
+ahead of the planned 2026-12-14 cutoff, because the fallback itself was the
+service-role path B closes: a row forged as `sha256(token)` authenticated. Every
+legacy access token and code had expired, and the owner revoked the 8 legacy
+grants rather than allowlist them (one reconnect each; the musician's ChatGPT
+grant was already HMAC'd and kept). Client secrets are still accepted in the
+legacy form, with no cutoff: authenticating as a client yields nothing without
+a code or refresh token, both HMAC'd, and the service role could make any client
+public anyway. Sealing in Node (A and C) is not built.
 Prompted by findings 6 and 8 of the 2026-11-29 adversarial review (recorded in
 [scope.md](../scope.md)), and by two reproductions made while sizing them that
 show the review understated the problem.
@@ -116,10 +122,10 @@ reads both the old form and the new one:
 | **2. Sweep** | A maintainer script, run once. It re-seals what read-repair has not reached: Google refresh tokens, which Google does not reissue, and write-log rows nobody has read. It reports how many legacy credentials remain. | It only rewrites a row into the form phase 1 already reads. |
 | **3. Close** | A migration that drops the PGP functions and the `sha256` fallback. A test asserts no function in `public` has a key parameter and nothing calls `pgp_sym_*`. | Ships only once the sweep reports zero legacy rows and zero legacy credentials in use. |
 
-The fallback in phase 1 is the remaining weakness: until phase 3, someone with
-the service role can still insert a `sha256` row. So phase 3 should follow
-phase 1 within days, not months. Live OAuth grants re-hash on use, the musician's
-daily digest included, so the wait is short.
+The fallback in phase 1 was the remaining weakness: while it stood, someone
+with the service role could still insert a `sha256` row. For credentials it was
+closed the day phase 1 shipped, by revoking the grants that had not converted
+(see Status); phase 3 still owes it for sealed values.
 
 ## Size
 

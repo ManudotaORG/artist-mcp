@@ -1,7 +1,7 @@
 import 'server-only';
 
 import { createHash, randomBytes } from 'node:crypto';
-import { credentialHash, legacyAccepted, legacyHash } from '@/lib/credential-hash';
+import { credentialHash, legacyHash } from '@/lib/credential-hash';
 import { getSiteUrl } from '@/lib/siteUrl';
 
 /**
@@ -32,7 +32,7 @@ export const newSecret = (prefix: string): string =>
  */
 export const hash = (value: string): string => credentialHash(value);
 
-export { legacyAccepted, legacyHash };
+export { legacyHash };
 
 /**
  * A redirect_uri must match a registered one whole; prefix matching would
