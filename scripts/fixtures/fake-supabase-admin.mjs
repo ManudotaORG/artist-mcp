@@ -7,16 +7,85 @@
  *
  * Every hash a function receives is recorded in `asked`, so a test can show the
  * app never looked a credential up in its legacy form.
+ *
+ * For sealing (0024 A and C): connections hold base64 as the `*_stored`
+ * functions return it, and a "legacy" value is base64 of `pgp:` and the
+ * plaintext, which `legacy_open` alone opens and records in `legacyOpened`.
  */
 
 const state = () => {
   globalThis.__fakeSupabase ??= { clients: [], codes: [], tokens: [], asked: [] };
+  const db = globalThis.__fakeSupabase;
+  db.connections ??= [];
+  db.audit ??= [];
+  db.legacyOpened ??= [];
   return globalThis.__fakeSupabase;
 };
 
 const one = (data) => ({ data, error: null });
 
+const connection = (db, p) =>
+  db.connections.find((c) => c.user_id === p.p_user_id && c.provider === p.p_provider);
+
 const rpcs = {
+  connection_stored: (db, p) => {
+    const c = connection(db, p);
+    return one(c ? [{ refresh_token: c.refresh_token, access_token: c.access_token }] : []);
+  },
+  try_lock_refresh: (db, p) => {
+    const c = connection(db, p);
+    if (!c || c.locked) return one(false);
+    c.locked = true;
+    return one(true);
+  },
+  release_refresh_lock: (db, p) => {
+    const c = connection(db, p);
+    if (c) c.locked = false;
+    return one(null);
+  },
+  reseal_connection: (db, p) => {
+    const c = connection(db, p);
+    if (!c || c.refresh_token !== p.p_expected) return one(false);
+    c.refresh_token = p.p_refresh_token;
+    return one(true);
+  },
+  store_refreshed_sealed: (db, p) => {
+    const c = connection(db, p);
+    if (c) {
+      c.access_token = p.p_access_token;
+      if (p.p_refresh_token !== null) c.refresh_token = p.p_refresh_token;
+      c.locked = false;
+    }
+    return one(null);
+  },
+  legacy_open: (db, { p_value }) => {
+    const text = Buffer.from(p_value, 'base64').toString('utf8');
+    if (!text.startsWith('pgp:')) return { data: null, error: { code: '39000', message: 'Wrong key or corrupt data' } };
+    db.legacyOpened.push(p_value);
+    return one(text.slice(4));
+  },
+  record_write: (db, p) => {
+    db.audit.push({
+      at: new Date(Date.now() + db.audit.length).toISOString(),
+      user_id: p.p_user_id,
+      operation: p.p_operation,
+      summary: p.p_summary,
+      target: p.p_target,
+      source_page: p.p_source_page,
+      pre_image: p.p_pre_image,
+      write_id: p.p_write_id,
+      status: p.p_status,
+      wrote: p.p_wrote,
+    });
+    return one(null);
+  },
+  writes_for: (db, p) =>
+    one(
+      db.audit
+        .filter((r) => r.user_id === p.p_user_id && (!p.p_write_id || r.write_id === p.p_write_id))
+        .toReversed()
+        .map(({ user_id: _u, ...row }) => row),
+    ),
   resolve_oauth_token: (db, { p_token_hash }) => {
     db.asked.push(p_token_hash);
     const row = db.tokens.find((t) => t.token_hash === p_token_hash && t.expires_at > Date.now());
@@ -78,10 +147,13 @@ const table = (db, name) => {
 export const supabaseAdmin = () => {
   const db = state();
   return {
-    rpc: async (name, params) => {
+    // A promise with `abortSignal`, as supabase-js's builder has.
+    rpc: (name, params) => {
       const fn = rpcs[name];
       if (!fn) throw new Error(`fake: no function ${name}`);
-      return fn(db, params);
+      const result = Promise.resolve().then(() => fn(db, params));
+      result.abortSignal = () => result;
+      return result;
     },
     from: (name) => table(db, name),
   };

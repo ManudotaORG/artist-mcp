@@ -44,9 +44,10 @@ jobs:
 
 
   # What the migrations leave in force, asked of a real Postgres: the privilege
-  # matrix for anon and authenticated, and that disconnect actually deletes
-  # (scripts/db-privileges.test.mjs). Without the variable that test skips, so
-  # this job is the one place it is guaranteed to run.
+  # matrix for anon and authenticated, that disconnect actually deletes
+  # (scripts/db-privileges.test.mjs), and that values stored before sealing in
+  # Node still open (scripts/sealed-storage.test.mjs). Without the variable
+  # those tests skip, so this job is the one place they are guaranteed to run.
   database:
     name: Database privileges
     runs-on: ubuntu-latest
@@ -73,8 +74,8 @@ jobs:
         with:
           node-version: 26
 
-      - name: Test the database privileges
-        run: node --test scripts/db-privileges.test.mjs
+      - name: Test the database privileges and sealed storage
+        run: node --test scripts/db-privileges.test.mjs scripts/sealed-storage.test.mjs
 
   # engines.node is a promise about users' machines, and nothing else here
   # runs on the oldest Node it names: the job above, the release workflow and

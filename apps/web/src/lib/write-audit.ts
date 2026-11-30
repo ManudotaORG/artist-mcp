@@ -1,5 +1,11 @@
-/** Where a hosted write is recorded, bound to one user like `hostedTokens`. */
+/**
+ * Where a hosted write is recorded, bound to one user like `hostedTokens`.
+ * What was written and what it replaced (`summary`, `pre_image`, `wrote`) are
+ * sealed in Node, bound to the row by what stays plaintext beside them
+ * (0024 C). Rows recorded before that are plaintext and read as they are.
+ */
 
+import { isSealedText, openText, sealText, where } from '@/lib/sealed';
 import { supabaseAdmin } from '@/lib/supabase/admin';
 import { UnrecordedWriteError } from '@manudota/artist-mcp/audit';
 import type { RecordWrite, WrittenRecord } from '@manudota/artist-mcp/audit';
@@ -10,18 +16,25 @@ export const hostedAudit =
     // Swallowed, as the local sink does: the write already happened, and
     // reporting it as failed invites a second one.
     try {
+      const sealed = (
+        column: 'summary' | 'pre_image' | 'wrote',
+        value: string | null | undefined,
+      ) =>
+        value === null || value === undefined
+          ? null
+          : sealText(value, where.writeAudit(column, userId, entry));
       const { error } = await supabaseAdmin().rpc('record_write', {
         p_user_id: userId,
         p_operation: entry.operation,
-        p_summary: entry.summary,
+        p_summary: sealed('summary', entry.summary),
         p_target: entry.target,
         p_source_page: entry.source_page ?? null,
         // The only copy of what a replaced element said: the undo. See 0004.
-        p_pre_image: entry.pre_image ?? null,
+        p_pre_image: sealed('pre_image', entry.pre_image),
         // Two-phase recording (0018): absent on writes recorded the old way.
         p_write_id: entry.write_id ?? null,
         p_status: entry.status ?? null,
-        p_wrote: entry.wrote ?? null,
+        p_wrote: sealed('wrote', entry.wrote),
       });
       if (error) throw new Error(error.message);
     } catch (err) {
@@ -33,9 +46,11 @@ export const hostedAudit =
             `be saved first (${err instanceof Error ? err.message : String(err)}).`,
         );
       }
+      // Ids only: the entry is page content, which does not belong in Vercel's logs.
       console.error(
-        `[artist-mcp] the write for ${userId} succeeded but was not recorded: ${err}. ` +
-          `Entry: ${JSON.stringify(entry)}`,
+        `[artist-mcp] a write for ${userId} succeeded but was not recorded: ` +
+          `${err instanceof Error ? err.message : String(err)} ` +
+          `(operation=${entry.operation} write_id=${entry.write_id ?? '-'} status=${entry.status ?? '-'})`,
       );
     }
   };
@@ -58,15 +73,38 @@ export const hostedWriteLog =
       p_limit: limit ?? 200,
     });
     if (error) throw new Error(`The write log could not be read: ${error.message}`);
-    return ((data ?? []) as Record<string, unknown>[]).map((row) => ({
-      at: String(row.at),
-      operation: String(row.operation),
-      summary: String(row.summary),
-      target: String(row.target),
-      source_page: (row.source_page as string | null) ?? null,
-      pre_image: (row.pre_image as string | null) ?? null,
-      ...(row.write_id ? { write_id: String(row.write_id) } : {}),
-      ...(row.status === 'pending' || row.status === 'done' ? { status: row.status } : {}),
-      wrote: (row.wrote as string | null) ?? null,
-    }));
+    return ((data ?? []) as Record<string, unknown>[]).map((row) => {
+      const entry = {
+        operation: String(row.operation),
+        target: String(row.target),
+        write_id: (row.write_id as string | null) ?? null,
+        status: (row.status as string | null) ?? null,
+      };
+      // A sealed value that will not open reads as null, never as something
+      // else: an undo matching against null refuses, and one bad row does not
+      // take every other undo down with it.
+      const opened = (column: 'summary' | 'pre_image' | 'wrote'): string | null => {
+        const value = row[column] as string | null;
+        if (value === null || value === undefined || !isSealedText(value)) return value ?? null;
+        try {
+          return openText(value, where.writeAudit(column, userId, entry));
+        } catch {
+          console.warn(
+            `[artist-mcp] a write-log ${column} did not open (write_id=${entry.write_id ?? '-'})`,
+          );
+          return null;
+        }
+      };
+      return {
+        at: String(row.at),
+        operation: entry.operation,
+        summary: opened('summary') ?? '(could not be opened)',
+        target: entry.target,
+        source_page: (row.source_page as string | null) ?? null,
+        pre_image: opened('pre_image'),
+        ...(row.write_id ? { write_id: String(row.write_id) } : {}),
+        ...(row.status === 'pending' || row.status === 'done' ? { status: row.status } : {}),
+        wrote: opened('wrote'),
+      };
+    });
   };
