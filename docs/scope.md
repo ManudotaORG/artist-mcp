@@ -484,8 +484,11 @@ package, before being triaged. Order is the agreed priority.
   `writes.log` is created 0644 and protected only by its 0700 directory.
   **Phase 1 deployed 2026-11-30** (0024 C, #319): new rows are sealed
   in Node, a failed record logs ids only, and `writes.log` is 0600 (a file made
-  0644 before is narrowed on the next write; tested). Open: sealing the rows
-  recorded before, in the phase-2 sweep.
+  0644 before is narrowed on the next write; tested). The sweep sealed the
+  rows recorded before (381, on 2026-11-30), and since phase 3 a plaintext
+  value reads as one that did not open, so a row inserted with the service role
+  cannot feed an undo. Open: phase 3 deployed, and a swept row read back live
+  (the musician's next undo).
 
 - [ ] **6. The encryption key travels to Postgres on every call.** Under
   Postgres defaults a failed decrypt logs no parameters; with
@@ -494,13 +497,16 @@ package, before being triaged. Order is the agreed priority.
   only ciphertext; that would also carry 8. **Phase 1 deployed 2026-11-30**
   (0024 A, #319): values are sealed in Node with associated data, so a
   ciphertext copied into another user's row fails to open (tested on Postgres);
-  rows stored before open through `legacy_open`, the one function left that
-  takes the key, and are resealed on read. Verified on local Supabase with the
+  rows stored before opened through `legacy_open` and were resealed on read.
+  Verified on local Supabase with the
   real hosted code and rows seeded the old way, then live: the musician's
   Microsoft and Google tokens were stored sealed on his first use after the
-  deploy, with his ChatGPT grant refreshing normally. Open: the sweep (phase 2,
-  which also converts the two idle users) and dropping the PGP functions
-  (phase 3).
+  deploy, with his ChatGPT grant refreshing normally. The sweep (phase 2) ran
+  on 2026-11-30 and left nothing in the old form; the task view read back from
+  the swept pages. **Phase 3 built 2026-11-30:** every function that took the
+  key is dropped (`20261130140000_drop_pgp_functions.sql`), and a Postgres
+  test asserts none is left. Open: deploying the code, then applying the
+  migration to production.
 
 - [ ] **Smaller, next release:** Supabase error text returned to
   unauthenticated callers; GitHub Actions pinned by tag in the publishing

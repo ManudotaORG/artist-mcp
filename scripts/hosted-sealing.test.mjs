@@ -5,10 +5,10 @@ import { beforeEach, test } from 'node:test';
 /**
  * The hosted code around sealing (0024 A and C), against an in-memory database
  * (`fixtures/fake-supabase-admin.mjs`): what `hostedAudit` seals,
- * `hostedWriteLog` opens, with and without a write id; and a connection stored
- * the old way keeps working through `hostedTokens`, its refresh token resealed
- * and its old access token never served. A mismatch between how a value is
- * bound when written and when read would make every undo refuse; these are
+ * `hostedWriteLog` opens, with and without a write id; and what `hostedTokens`
+ * serves from a sealed connection. A mismatch between how a value is
+ * bound when written and when read would make every undo refuse, and one in
+ * how a token is bound would make every connection refresh or fail; these are
  * what catch it.
  */
 
@@ -23,11 +23,11 @@ Object.assign(process.env, {
 
 const { hostedAudit, hostedWriteLog } = await import('../apps/web/src/lib/write-audit.ts');
 const { hostedTokens } = await import('../apps/web/src/lib/hosted-tokens.ts');
-const { isSealed, isSealedText, open, where } = await import('../apps/web/src/lib/sealed.ts');
+const { isSealedText, open, seal, where } = await import('../apps/web/src/lib/sealed.ts');
 
 const A = 'aaaaaaaa-0000-4000-8000-000000000001';
-const legacy = (plaintext) => Buffer.from(`pgp:${plaintext}`).toString('base64');
-const sealedIn = (b64) => isSealed(Buffer.from(b64, 'base64'));
+const sealedFor = (plaintext, column, provider) =>
+  seal(plaintext, where.connection(column, A, provider)).toString('base64');
 
 let db;
 beforeEach(() => {
@@ -36,7 +36,6 @@ beforeEach(() => {
   db = globalThis.__fakeSupabase;
   db.connections = [];
   db.audit = [];
-  db.legacyOpened = [];
 });
 
 test('what the write log records sealed, it reads back as written', async () => {
@@ -46,7 +45,7 @@ test('what the write log records sealed, it reads back as written', async () => 
   await audit({ ...edit, status: 'pending' });
   await audit({ ...edit, status: 'done' });
   await audit({ operation: 'create_calendar_event', target: 'cal:1', summary: 'Probe at 10:00' });
-  // A row from before sealing, plaintext.
+  // A plaintext row, as the service role could insert without the key.
   db.audit.unshift({ at: '2026-11-01T00:00:00Z', user_id: A, operation: 'edit_onenote_page', summary: 'old', target: 'page:0', source_page: null, pre_image: '<p>old</p>', write_id: null, status: null, wrote: null });
 
   for (const row of db.audit.slice(1)) {
@@ -61,7 +60,7 @@ test('what the write log records sealed, it reads back as written', async () => 
       ['Probe at 10:00', null, null, null],
       ['Replaced a line', '<p>before</p>', '<p>after</p>', 'done'],
       ['Replaced a line', '<p>before</p>', '<p>after</p>', 'pending'],
-      ['old', '<p>old</p>', null, null],
+      ['(could not be opened)', null, null, null],
     ],
   );
   assert.equal((await hostedWriteLog(A)({ writeId: write_id })).length, 2);
@@ -78,23 +77,36 @@ test("a write-log value moved to another row reads as null, and the others still
   assert.equal(log[1].pre_image, '<p>1</p>');
 });
 
-test('a legacy connection: the old access token is not served, the refresh token is resealed', async () => {
-  db.connections.push({ user_id: A, provider: 'google', refresh_token: legacy('rt-google'), access_token: legacy('at-old') });
-  const token = await hostedTokens(A)('google');
+test('a sealed connection: the cached access token is served, then a refresh seals both', async () => {
+  db.connections.push({
+    user_id: A,
+    provider: 'google',
+    refresh_token: sealedFor('rt-google', 'refresh_token', 'google'),
+    access_token: sealedFor('at-cached', 'access_token', 'google'),
+  });
+  assert.equal(await hostedTokens(A)('google'), 'at-cached');
+  assert.deepEqual(globalThis.__fakeExchange.seen, [], 'no exchange while the cache holds');
 
-  assert.equal(token, 'at-new', 'the legacy access token counts as a miss');
-  assert.deepEqual(globalThis.__fakeExchange.seen, ['rt-google'], 'exchanged with the legacy refresh token');
+  db.connections[0].access_token = null;
+  assert.equal(await hostedTokens(A)('google'), 'at-new');
+  assert.deepEqual(globalThis.__fakeExchange.seen, ['rt-google']);
   const row = db.connections[0];
-  assert.ok(sealedIn(row.refresh_token) && sealedIn(row.access_token));
+  assert.equal(open(Buffer.from(row.access_token, 'base64'), where.connection('access_token', A, 'google')), 'at-new');
   assert.equal(open(Buffer.from(row.refresh_token, 'base64'), where.connection('refresh_token', A, 'google')), 'rt-google');
-  assert.equal(db.legacyOpened.length, 1, 'legacy_open ran once, for the refresh token');
-
-  assert.equal(await hostedTokens(A)('google'), 'at-new', 'then served from the sealed cache');
-  assert.equal(globalThis.__fakeExchange.seen.length, 1);
 });
 
-test('a rotated refresh token is stored sealed, replacing the legacy one', async () => {
-  db.connections.push({ user_id: A, provider: 'microsoft', refresh_token: legacy('rt-ms'), access_token: null });
+test('a token in any other form, or sealed for another row, is refused without an exchange', async () => {
+  const pgp = Buffer.from([0xc3, 0x0d, 0x04, 0x07, 0x03, 0x02]).toString('base64');
+  for (const refresh_token of [pgp, sealedFor('rt-other', 'refresh_token', 'microsoft')]) {
+    db.connections = [{ user_id: A, provider: 'google', refresh_token, access_token: null }];
+    await assert.rejects(hostedTokens(A)('google'));
+    assert.deepEqual(globalThis.__fakeExchange.seen, []);
+    assert.equal(db.connections[0].locked, false, 'the lease is released');
+  }
+});
+
+test('a rotated refresh token is stored sealed, replacing the old one', async () => {
+  db.connections.push({ user_id: A, provider: 'microsoft', refresh_token: sealedFor('rt-ms', 'refresh_token', 'microsoft'), access_token: null });
   globalThis.__fakeExchange.reply = { access_token: 'at-ms', refresh_token: 'rt-ms-2', expires_in: 3600 };
   assert.equal(await hostedTokens(A)('microsoft'), 'at-ms');
   const row = db.connections[0];
