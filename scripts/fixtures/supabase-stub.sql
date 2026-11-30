@@ -13,19 +13,27 @@
 --     migrations' revokes exist for, so this fixture must keep both.
 --
 -- Roles are cluster-wide, so they are created only if missing; everything else
--- lives in the fresh database the test creates.
+-- lives in the fresh database the test creates. Test files run in parallel,
+-- each loading this into its own database, so two can both find a role
+-- missing and race to create it: the loser's error is caught, not raised.
 
 do $$
+declare
+  role_spec text[];
 begin
-  if not exists (select 1 from pg_roles where rolname = 'anon') then
-    create role anon nologin noinherit;
-  end if;
-  if not exists (select 1 from pg_roles where rolname = 'authenticated') then
-    create role authenticated nologin noinherit;
-  end if;
-  if not exists (select 1 from pg_roles where rolname = 'service_role') then
-    create role service_role nologin noinherit bypassrls;
-  end if;
+  foreach role_spec slice 1 in array array[
+    ['anon', 'nologin noinherit'],
+    ['authenticated', 'nologin noinherit'],
+    ['service_role', 'nologin noinherit bypassrls']
+  ] loop
+    if not exists (select 1 from pg_roles where rolname = role_spec[1]) then
+      begin
+        execute format('create role %I %s', role_spec[1], role_spec[2]);
+      exception when duplicate_object or unique_violation then
+        null;  -- created a moment ago by a test running alongside
+      end;
+    end if;
+  end loop;
 end;
 $$;
 

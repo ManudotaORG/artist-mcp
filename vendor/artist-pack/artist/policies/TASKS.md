@@ -5,25 +5,20 @@ done. The tag is the record of whether the work is done — read it that way,
 write every task that way, and keep everything else on the page in step with it.
 
 The prose around a task is what the musician wrote about it, and a status cell
-is a summary of it. Neither is the record. Both are still evidence, which is why
-they are read and not ignored.
+is a summary of it. Neither is the record, and both are still read as evidence.
 
 ## Reading
 
 - **Where the tag and the prose disagree, the task is unsettled.** Report it in
   neither the open list nor the done one, say what the box says and what the
   prose says, and let the musician settle it. Never resolve it by preferring
-  one: the box may be waiting to be ticked, or the prose may describe a step of
-  the work rather than its finish. Lead with it — it is the state most likely
-  to send someone to redo finished work.
+  one. Lead with it.
 - **Where a status cell disagrees with its tag, the tag stands** and the cell is
   out of date. Say so; do not report the task as
   unsettled on the strength of a cell alone.
 - **A line with no tag is not a tracked task, which is not the same as no
   task.** A page whose work is prose, or a task table without tags, has not
-  been converted yet. Say that. Never report it as having no open work: silence
-  reads as handled, and a page of untracked commitments reported as empty is the
-  worst answer available.
+  been converted yet. Say that. Never report it as having no open work.
 - **Weigh a list by how much of it is tracked.** Two tags and four pages of
   prose have not been surveyed by reading the tags.
 - **A delegated task is done, and its handover is the record.** A task Ruben
@@ -39,8 +34,7 @@ they are read and not ignored.
   handover: that column says who should do the work, not that it was passed on
   and taken. **Done for Ruben is not carried out.** A handover takes the task
   off his open list; whether the person it went to has done the work is what
-  *Warten / delegiert* tracks, and a project type that says never to infer a
-  delegated step was carried out is about exactly that.
+  *Warten / delegiert* tracks.
 - **A ticked box carries no date.** *What* is finished can be answered; *when*
   cannot. Never date a completed task, never report what was finished "this
   week", and never read a tick as done on time. A date written beside the task
@@ -52,32 +46,27 @@ Under `policy:patch`, and only on a page this tool may change.
 
 - **Every task written gets a tag.** A new row in a task table, a task added by
   filling a template, a task carried across in a table replace — each is
-  `<p data-tag="to-do">` in its cell, or on its list item. A task table written
-  without them is a table of text that looks like tasks, and every later reading
-  of it will say the page is unconverted.
+  `<p data-tag="to-do">` in its cell, or on its list item.
 - **Finishing a task ticks it.** "I sent the programme" sets
   `data-tag="to-do:completed"` on that task's line and leaves its wording alone.
   The line stays: nothing is deleted, and nothing is rewritten into the past
-  tense. A removed task and a task that never existed are the same page.
+  tense.
 - **Handing a task on ticks it and names who got it.** "Georgija kümmert sich
   um die Übernachtungen" sets `to-do:completed` and adds to the end of that
   line "→ übergeben an Georgija, <Datum>" — the date of the handover where it
   is stated, and otherwise the date it was said, stamped the way the page
   stamps chat values. That addition is the one change to a task's wording this
   policy allows. `update_row` never changes a task's wording, so in a
-  conversation a handover is a replace of the table, carrying `expect` — or, on a
-  page with a delegation table, a row there instead, never both: two records of
-  one handover drift. Never unattended.
+  conversation a handover is a replace of the table — or, on a page with a
+  delegation table, a row there instead, never both. Never unattended.
 - **The status cell follows the tag, in the same change.** Ticking a task sets
   its status cell to the page's word for done — `ERLEDIGT` where the page uses
-  it — in the same `changes` call. Never change a status cell without the tag,
-  and never tick a tag and leave its cell saying `OFFEN`.
+  it — in the same `update_row`, through `set`. Never change a status cell
+  without the tag.
 - **An untagged task on a page you are already changing gets its tag** in that
-  change, and you say so as its own line when reporting the change. Tagging is not a change of
-  meaning, but it is a change the musician should see.
+  change, and you say so as its own line when reporting the change.
 - **Only the two tags.** `to-do` and `to-do:completed`, on a paragraph or a list
-  item — never on a header, a heading, or a cell that is not a task. Every other
-  OneNote tag is a judgement about the line, and none has been agreed.
+  item — never on a header, a heading, or a cell that is not a task.
 - **No categories yet.** `CL Aufgaben-Kategorien` sets out a taxonomy
   (Kategorie, Ausführung, Tätigkeitsart, Ansprechpartner), but that page leaves
   open whether they become table columns or tags. Read it when the musician asks
@@ -98,8 +87,7 @@ absence of a date.
 
 Report undated work in two groups, never one:
 
-- **Flagged urgent, no date.** The likeliest work to be lost, because nothing
-  is watching a date on its behalf. Lead with these.
+- **Flagged urgent, no date.** Lead with these.
 - **Open, no date, no flag.** An inventory, not a queue.
 
 An urgency mark is not a deadline. Never turn one into a date, and never rank a
@@ -113,10 +101,9 @@ Three sources, and they are not stated alike.
    state it plainly and name the page.
 2. **A rule the notebook itself records**, applied to a date the notebook also
    records, or, where no page gives it, to an event in the musician's own
-   calendar that names the project and that date (`role:digest` 4c). The rules live on the reference page "CL Projekt-Etappen Übersicht" —
-   read them from there. They are not repeated here: a rule written in two
-   places is two records that drift, and the musician adds a rule by typing it
-   on that page, not by anyone editing this one.
+   calendar that names the project and that date (`role:digest` 4c). The rules
+   live on the reference page "CL Projekt-Etappen Übersicht": read them from
+   there, never from memory or from this policy.
    A deadline reached this way is worked out, not read. Say so, name the rule
    and the date it was counted back from, and doubt the arithmetic before the
    page — `policy:answering` governs. A cell ending `(Regel: …)` is such a date,
@@ -125,12 +112,8 @@ Three sources, and they are not stated alike.
 3. **Nothing.** The task is undated. That is a finding, not a gap in the answer.
 
 Where two of these give different dates for one task, the **page-written date
-governs**. It is the specific case, and the musician may have had a reason for
-it the general rule cannot see.
-
-Reporting is the other half of that, and it is not optional. A rule disagreeing
-with a written date means one of the two is out of date, and only the musician
-knows which. Give both, name the rule and the anchor it counted from, and leave
+governs** — and report both, which is not optional: only the musician knows
+which is out of date. Give both, name the rule and the anchor it counted from, and leave
 them standing. Never drop the derived date because the written one governs, and
 never quietly raise the rule above the page.
 
@@ -143,14 +126,14 @@ be run, and the missing anchor is itself the next thing to find out. Say which
 date is missing.
 
 Never derive a deadline from a rule the reference page does not state. A
-convention holding across three projects is still not written down, and the
-fourth project is not bound by it, and a rule noticed is never a rule applied.
+convention holding across three projects is still not written down, and a rule
+noticed is never a rule applied.
 
 ### What is missing, not only what is late
 
-Overdue answers what slipped. It cannot answer what was never written down, and
-the absent step is the more common failure: a section holding only repertoire
-research, a project with no task page yet, a phase nobody has begun.
+Overdue answers what slipped, not what was never written down — a section
+holding only repertoire research, a project with no task page yet, a phase
+nobody has begun.
 
 "CL Projekt-Etappen Übersicht" sets out the steps each category is expected to
 carry — BCW, GPT, Gastdirigate, Festivalleitung — across Verkauf/Akquise,
@@ -163,8 +146,7 @@ carrying no task at all.
 - Not every step applies to every project; the reference page says so itself. A
   missing step is worth naming and is not thereby a failure. Say it is
   unrecorded and let the musician say whether it applies.
-- Unrecorded is never handled. That is `policy:answering`'s rule about silence,
-  and it is the whole reason for the comparison.
+- Unrecorded is never handled (`policy:answering`).
 - Report the missing steps as an inventory rather than as one recommended
   action — the same exception `policy:intake` makes for a gap inventory.
 
@@ -178,19 +160,14 @@ ein"). Never offer to project, reconcile, slide or retire task events: tasks
 are seen in time in the task view's Zeitplan, not in the calendar.
 
 - **Asked for an event, write it** with the calendar tools, under their own
-  confirmations, and never on a result that said it was partial. Rescheduling is a create and a delete: reminders on the old
-  event do not come across, so say so before offering the move. A deleted event
-  holds its id in the bin for 30 days, so a re-create of the same values is
-  refused there; restoring it is the answer.
+  confirmations, and never on a result that said it was partial.
 - **The musician's events are evidence** under `policy:evidence`, read only
   when they ask or a prompt names it. An event corroborates a page or fills a
   gap in it, and never replaces it: it may anchor a rule where the pages give
-  no anchor, and where both give one and disagree, neither is used. A date only the calendar has is offered to
-  the page as a patch.
+  no anchor, and where both give one and disagree, neither is used. A date only
+  the calendar has is offered to the page as a patch.
 - **Events this tool created earlier (the `artist` prefix) count like any
-  other.** They were projected from pages before this rule and are still
-  valid; none are added now. The musician clears them as they choose; never
-  offer a cleanup.
+  other.** The musician clears them as they choose; never offer a cleanup.
 - **Completion is never read from a calendar**, and a task with no event is
   not thereby unscheduled.
 

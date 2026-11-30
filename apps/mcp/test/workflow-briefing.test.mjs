@@ -144,3 +144,24 @@ test('no local files means no provenance note at all', async () => {
   const text = await renderWorkflowBriefing(entries, loadAll);
   assert.doesNotMatch(text, /this user's own edited files/);
 });
+
+/**
+ * Hosted replaces the bundle with the vendored pack: those files are the
+ * deployment's, so telling the model they are the user's to edit, by a server
+ * path, is wrong for every caller.
+ */
+test('a replacing pack is not described as the user\'s own files', async () => {
+  const before = process.env.ARTIST_MCP_PACK_MODE;
+  process.env.ARTIST_MCP_PACK_MODE = 'replace';
+  try {
+    const text = await renderWorkflowBriefing(
+      [entry('project-type:concert', 'project-type', { source: 'local', origin: '/var/task/vendor' })],
+      loadAll,
+    );
+    assert.doesNotMatch(text, /own edited files/);
+    assert.doesNotMatch(text, /\/var\/task/);
+  } finally {
+    if (before === undefined) delete process.env.ARTIST_MCP_PACK_MODE;
+    else process.env.ARTIST_MCP_PACK_MODE = before;
+  }
+});
