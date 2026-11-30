@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdtemp, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 
-import { UnrecordedWriteError, readWriteLog, recordWrite } from '../dist/audit.js';
+import { UnrecordedWriteError, forgetGoogleWrites, readWriteLog, recordWrite } from '../dist/audit.js';
 
 /**
  * Two-phase recording (0018). The write log is about to become the undo, so a
@@ -91,5 +91,32 @@ test('the log reads back newest first, by write id, and from a date', async () =
     await withLog(join(dir, 'missing.log'), async () => assert.deepEqual(await readWriteLog(), []));
   } finally {
     await rm(dir, { recursive: true, force: true });
+  }
+});
+
+/**
+ * The log holds what a write replaced, so it is owner-only, like the token file
+ * beside it (0024 C): made 0600 in a 0700 directory, narrowed if an older
+ * version made it 0644, and kept 0600 when a disconnect rewrites it.
+ */
+test('the write log is readable by its owner only', { skip: process.platform === 'win32' }, async () => {
+  const root = await mkdtemp(join(tmpdir(), 'artist-log-'));
+  const mode = async (p) => (await stat(p)).mode & 0o777;
+  try {
+    const path = join(root, 'fresh', 'writes.log');
+    await withLog(path, async () => {
+      await recordWrite({ operation: 'create_calendar_event', summary: 's', target: 't' });
+      assert.equal(await mode(path), 0o600);
+      assert.equal(await mode(join(root, 'fresh')), 0o700);
+
+      await chmod(path, 0o644);
+      await recordWrite({ operation: 'edit_onenote_page', summary: 's', target: 't' });
+      assert.equal(await mode(path), 0o600, 'a log made 0644 before is narrowed');
+
+      assert.equal(await forgetGoogleWrites(), 1);
+      assert.equal(await mode(path), 0o600, 'and stays 0600 when rewritten');
+    });
+  } finally {
+    await rm(root, { recursive: true, force: true });
   }
 });

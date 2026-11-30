@@ -2,7 +2,9 @@ import { cookies } from 'next/headers';
 import { NextRequest, NextResponse } from 'next/server';
 import { postToken } from '@manudota/artist-mcp/oauth';
 import { HANDOFF_COOKIE, decodeHandoff, isProvider, webClient } from '@/lib/connect';
+import { where } from '@/lib/sealed';
 import { getSiteUrl } from '@/lib/siteUrl';
+import { sealForStorage } from '@/lib/stored-value';
 import { supabaseServer } from '@/lib/supabase/server';
 import { supabaseAdmin } from '@/lib/supabase/admin';
 
@@ -94,17 +96,30 @@ export const GET = async (
     );
   }
 
-  const key = process.env.TOKEN_ENCRYPTION_KEY;
-  if (!key) return fail('This deployment cannot store connections.');
+  // Sealed in Node, bound to this user and provider (0024 A); the key never
+  // reaches the database.
+  let sealed: string;
+  try {
+    sealed = sealForStorage(refreshToken, where.connection('refresh_token', user.id, provider));
+  } catch (err) {
+    console.error(
+      `[artist-mcp] cannot seal a connection: ${err instanceof Error ? err.message : err}`,
+    );
+    return fail('This deployment cannot store connections.');
+  }
 
-  const { error } = await supabaseAdmin().rpc('set_connection', {
+  const { error } = await supabaseAdmin().rpc('set_connection_sealed', {
     p_user_id: user.id,
-    p_refresh_token: refreshToken,
-    p_key: key,
     p_provider: provider,
+    p_refresh_token: sealed,
   });
 
-  if (error) return fail(`Could not store the connection: ${error.message}`);
+  if (error) {
+    console.error(
+      `[artist-mcp] storing a ${provider} connection failed: ${error.code ?? ''} ${error.message}`,
+    );
+    return fail('Could not store the connection. Try again in a minute.');
+  }
 
   return done(`connected=${provider}`);
 };
