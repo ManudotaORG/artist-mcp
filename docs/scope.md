@@ -478,7 +478,7 @@ package, before being triaged. Order is the agreed priority.
   HMAC control, and fails on the code before the change. Client secrets keep a
   sha256 fallback on purpose; the test pins it too.
 
-- [ ] **8. Note content in `write_audit` is plaintext.** `pre_image` and `wrote`
+- [x] **8. Note content in `write_audit` is plaintext.** `pre_image` and `wrote`
   are readable with the service-role key alone, which cannot read the encrypted
   tokens or task text; a failed record also logs the entry to Vercel. Locally,
   `writes.log` is created 0644 and protected only by its 0700 directory.
@@ -487,10 +487,12 @@ package, before being triaged. Order is the agreed priority.
   0644 before is narrowed on the next write; tested). The sweep sealed the
   rows recorded before (381, on 2026-11-30), and since phase 3 a plaintext
   value reads as one that did not open, so a row inserted with the service role
-  cannot feed an undo (deployed 2026-11-30). Open: a swept row read back live
-  (the musician's next undo).
+  cannot feed an undo (deployed 2026-11-30). Seen live the same day: the
+  musician asked to undo a write he had undone on 11-29, and the server named
+  the undo from that row's swept, sealed record and refused, recording
+  nothing.
 
-- [ ] **6. The encryption key travels to Postgres on every call.** Under
+- [x] **6. The encryption key travels to Postgres on every call.** Under
   Postgres defaults a failed decrypt logs no parameters; with
   `log_parameter_max_length_on_error = -1` the key is logged in full. The
   structural fix is encrypting in Node, with a key id, so the database holds
@@ -508,8 +510,9 @@ package, before being triaged. Order is the agreed priority.
   test asserts none is left. Deployed and applied 2026-11-30 (#328): checked
   read-only afterwards, no function in `public` takes the key or calls
   `pgp_sym_*`, and the musician's sealed connections, ChatGPT grant and 5
-  write grants are as before. Open: his next token refresh seen live on the
-  new code.
+  write grants are as before. Then seen live: the owner's account refreshed
+  from its swept refresh token on the new code (19:24 UTC) and stored the new
+  access token sealed.
 
 - [ ] **Smaller, next release:** Supabase error text returned to
   unauthenticated callers; GitHub Actions pinned by tag in the publishing
