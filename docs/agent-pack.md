@@ -54,7 +54,9 @@ The pack's home is `ManudotaORG/artist-mcp-custom-pack`, which is **private**.
 That is why the files are committed here rather than pulled in as a git
 submodule: a submodule would make the deploy depend on Vercel holding
 credentials for a second private repository, and one it cannot clone fails the
-build outright. `scripts/sync-artist-pack.mjs` copies the Markdown in and
+build outright. This repository is public, so the vendored copy is readable
+by anyone: accepted on 2026-11-30, with fetching at build time as the way out
+if that changes. `scripts/sync-artist-pack.mjs` copies the Markdown in and
 records the commit it came from in `vendor/artist-pack/SOURCE.json`:
 
 ```bash
