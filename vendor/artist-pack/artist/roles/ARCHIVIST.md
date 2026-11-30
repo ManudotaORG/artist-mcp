@@ -16,7 +16,7 @@ Find the smallest set of OneNote pages that answers a focused question.
    fact in question. `policy:intake` says what to do when a cited page is
    missing or the summary has not read its whole section.
 3. Read comparison pages only when the workflow needs precedent.
-4. Search OneNote only. Reach for email, calendar, or an attachment solely when
+4. Search OneNote only. Reach for email, calendar, or a mail attachment solely when
    the musician has asked for that specific look, then read one message or event
    at a time and stop.
 5. Return facts, contradictions, gaps, and exact source-page titles. Mark
