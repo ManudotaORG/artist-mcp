@@ -1,5 +1,28 @@
 # Changelog
 
+## [4.2.0](https://github.com/ManudotaORG/artist-mcp/compare/artist-mcp-v4.1.0...artist-mcp-v4.2.0) (2026-11-30)
+
+
+### Features
+
+* **hosted:** seal tokens, task pages and the write log in Node (0024 A and C, phase 1) ([e43c3b9](https://github.com/ManudotaORG/artist-mcp/commit/e43c3b91876168cdfcf4173167f26ad70a835f2a))
+
+
+### Bug Fixes
+
+* **audit:** create the local write log readable by its owner only ([42c1992](https://github.com/ManudotaORG/artist-mcp/commit/42c1992f7ecf4ff8398227d4bd40faa9ba12f492))
+* **hosted:** address the review of sealing in Node ([ae74efd](https://github.com/ManudotaORG/artist-mcp/commit/ae74efdaa62d2057d3186dadd22e7bf4a4165775))
+* **mcp:** delete the descriptions that contradict the grant or the code ([5775996](https://github.com/ManudotaORG/artist-mcp/commit/57759964260d9ecdb68687c59d544d9be063ec1c))
+* **mcp:** delete the descriptions that contradict the grant or the code ([a525a27](https://github.com/ManudotaORG/artist-mcp/commit/a525a278e91e97701b25af3c50f0d00dda8b698b))
+* **mcp:** say how a deleted event comes back ([7d4751a](https://github.com/ManudotaORG/artist-mcp/commit/7d4751ad99fad0c67409d4adb8459304fd90c199))
+
+
+### Performance Improvements
+
+* **mcp:** custom rules pass over tasks, project types and divergence ([d433f29](https://github.com/ManudotaORG/artist-mcp/commit/d433f29137ef55e7d1b3358282429c88e32dd559))
+* **mcp:** cut the briefing's patch and intake policies ([809dbdb](https://github.com/ManudotaORG/artist-mcp/commit/809dbdbf992c8b72e884d4c177e1b380a76d44ba))
+* **mcp:** cut the briefing's patch and intake policies ([ec5e66a](https://github.com/ManudotaORG/artist-mcp/commit/ec5e66a448bddee731e3cc6b19b7395a143df98b))
+
 ## [4.1.0](https://github.com/ManudotaORG/artist-mcp/compare/artist-mcp-v4.0.0...artist-mcp-v4.1.0) (2026-11-29)
 
 
