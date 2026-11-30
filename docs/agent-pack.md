@@ -136,18 +136,14 @@ said anything. Measure it rather than guessing:
 pnpm --filter @manudota/artist-mcp context-budget
 ```
 
-It prints two numbers that are not the same kind, and the difference between
-them is larger than it looks. The **tool list is re-sent with every request**;
-the briefing is sent **once**, when `list_agent_workflows` is called. Measured
-on 2026-11-23: an install with no write grants pays about 7,500 tokens per
-request and 11,900 once; one holding every grant pays about 10,400 per request
-and 12,100 once.
-
-So the tool list outweighs the entire briefing after 1.2 turns at full grants,
-and over a twenty-turn session it is roughly 209,000 tokens against 12,100.
-Trimming a policy is worth doing and is not where the budget is: more than a
-quarter of every request at full grants is write tooling, and the read tools
-grew more than the write ones since this was first counted.
+It prints the tool list and the briefing. Both stay in context for the whole
+session: the tool list from the first request, the briefing once
+`list_agent_workflows` returns. The tool list is re-sent with each request, but
+as an unchanging prefix it is normally prompt-cached rather than paid again in
+full; what accumulates is tool output. On 2026-11-30, at every grant, the tool
+list was about 9,400 tokens and the briefing about 12,100, most of it
+`policy:patch` and `policy:intake` — so the briefing is the larger, and where
+size work should start.
 [Decision 0007](decisions/0007-the-token-carries-the-payload.md) is a rejected
 attempt at the write half, kept for its measurements — read it before proposing
 anything there, because it also records what would have to change for the
