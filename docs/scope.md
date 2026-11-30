@@ -466,6 +466,18 @@ package, before being triaged. Order is the agreed priority.
   Next: a live check on a throwaway account, then either simplify the lease or
   make this urgent.
 
+- [x] **A credential row forged with the service role authenticates nobody.**
+  Credentials are an HMAC under a key derived from `TOKEN_ENCRYPTION_KEY`
+  (0024 B), and the sha256 fallback that kept old grants working is removed for
+  codes, access and refresh tokens. That fallback was itself the hole: a row
+  written as `sha256(token)` authenticated. Production was checked read-only on
+  2026-11-29 first: every legacy access token had expired, and the 8 legacy
+  grants (3 users) were revoked at the owner's decision, leaving the musician's
+  `h1:` ChatGPT grant alone. `scripts/oauth-forged-credentials.test.mjs` drives
+  the real token route and `userForRequest` with forged rows, each beside an
+  HMAC control, and fails on the code before the change. Client secrets keep a
+  sha256 fallback on purpose; the test pins it too.
+
 - [ ] **8. Note content in `write_audit` is plaintext.** `pre_image` and `wrote`
   are readable with the service-role key alone, which cannot read the encrypted
   tokens or task text; a failed record also logs the entry to Vercel. Locally,

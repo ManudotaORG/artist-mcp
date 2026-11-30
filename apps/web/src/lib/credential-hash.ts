@@ -6,17 +6,14 @@ import { createHash, createHmac, hkdfSync } from 'node:crypto';
  * the service-role key cannot compute one, so a row they write into a
  * credential table authenticates nobody.
  *
- * Credentials stored before this were a bare sha256. They are accepted until
- * `LEGACY_CREDENTIALS_UNTIL` (default below) and rehashed on the use that
- * matches them, so a grant in use converts without anyone reconnecting. After
- * the cutoff they are refused, which is what closes the service-role path.
+ * User credentials (codes, access and refresh tokens) are matched by their
+ * HMAC only. The bare sha256 they were stored in before is still accepted for
+ * a client secret, which on its own reaches no one's data; see `clientOk` in
+ * the token route.
  * No `@/` imports, so `scripts/credential-hash.test.mjs` loads it directly.
  */
 
 export const CREDENTIAL_PREFIX = 'h1:';
-
-/** Two weeks after this shipped, by the owner's decision. */
-export const LEGACY_CREDENTIALS_UNTIL = '2026-12-14T00:00:00Z';
 
 const INFO = 'artist-mcp/credential-hmac/v1';
 
@@ -42,15 +39,6 @@ export const credentialHash = (
   return CREDENTIAL_PREFIX + createHmac('sha256', pepperFor(master)).update(value).digest('hex');
 };
 
-/** The form credentials were stored in before 0024. */
+/** The form credentials were stored in before 0024; still read for client secrets. */
 export const legacyHash = (value: string): string =>
   createHash('sha256').update(value).digest('hex');
-
-/** Whether a legacy-hashed user credential may still authenticate. */
-export const legacyAccepted = (
-  now: number = Date.now(),
-  until: string = process.env.LEGACY_CREDENTIALS_UNTIL ?? LEGACY_CREDENTIALS_UNTIL,
-): boolean => {
-  const cutoff = Date.parse(until);
-  return Number.isFinite(cutoff) && now < cutoff;
-};

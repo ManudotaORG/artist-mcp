@@ -4,9 +4,7 @@ import test from 'node:test';
 
 import {
   CREDENTIAL_PREFIX,
-  LEGACY_CREDENTIALS_UNTIL,
   credentialHash,
-  legacyAccepted,
   legacyHash,
 } from '../apps/web/src/lib/credential-hash.ts';
 
@@ -36,13 +34,4 @@ test('no master key is a refusal, not an unkeyed hash', () => {
 
 test('the legacy form is the sha256 credentials were stored in before', () => {
   assert.equal(legacyHash('at_secret'), createHash('sha256').update('at_secret').digest('hex'));
-});
-
-test('legacy credentials are accepted until the cutoff, then refused', () => {
-  const cutoff = Date.parse(LEGACY_CREDENTIALS_UNTIL);
-  assert.equal(legacyAccepted(cutoff - 1), true);
-  assert.equal(legacyAccepted(cutoff), false);
-  assert.equal(legacyAccepted(cutoff + 1), false);
-  assert.equal(legacyAccepted(Date.parse('2026-12-01T00:00:00Z'), '2026-11-30T00:00:00Z'), false);
-  assert.equal(legacyAccepted(Date.now(), 'not a date'), false, 'a broken override refuses');
 });
