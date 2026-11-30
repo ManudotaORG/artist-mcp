@@ -265,6 +265,15 @@ mistake this section exists to prevent:
 | `task_view_users`, `task_view_notebooks`, `task_view_pages` | The task view's snapshot of the CL Aufgaben pages ([0020](decisions/0020-a-snapshot-of-the-task-pages.md)), kept only for users who open the view and press refresh. Task text is sealed in Node, bound to the user and page (0024 A; older pages are `pgp_sym_encrypt`ed and resealed when read); titles, section and notebook names, page links, and the hashes `task_view_users.seen_keys` holds for Neu are plain. One row per page, replaced on each read, no history; a tick from the view ([0023](decisions/0023-ticking-from-the-task-view.md)) re-reads that one page through `store_task_page_sealed`, which replaces only a page already stored. RLS with no policies; every function service role only, except `forget_my_task_view()`, which the user's own Microsoft disconnect calls. Users are told on the dashboard and before their first refresh |
 | `write_audit` | Every hosted write. What was written and, for a change to existing content, what it replaced (`summary`, `wrote`, `pre_image`) are **sealed in Node** since 2026-11-30, bound to the user, column, write id, status, operation and target (0024 C); rows from before are plain text until the phase-2 sweep. `operation`, `target`, `status` and the timestamps stay plain, because the forget functions and undo filter on them. A record that fails is logged to Vercel by write id and operation only. Note and calendar content, not credentials, and since 0018 the only way back for an undo. RLS with no policies, insert-only through `record_write`, read through `writes_for`; both service role only. Kept indefinitely while connected (0019, decision 4, which records the remedy if it grows: clear `pre_image` and `wrote` on old rows and keep the rows), except on a disconnect: **a Google disconnect deletes that user's calendar rows** (`forget_my_google_writes`, 0022), because Google's terms forbid keeping its data after disconnect, and **a Microsoft disconnect deletes their OneNote rows** (`forget_my_onenote_writes`, 0019), by the owner's decision rather than anyone's terms. `artist-mcp disconnect google` and `disconnect microsoft` do the same to the local `~/.artist-mcp/writes.log` |
 
+**The sealing sweep (0024, phase 2).** `node scripts/seal-sweep.mjs` counts
+what is still in the old form (refresh and access tokens, task pages,
+write-log rows, OAuth credentials) and changes nothing; `--apply` seals it and
+counts again. It needs the production `NEXT_PUBLIC_SUPABASE_URL`,
+`SUPABASE_SERVICE_ROLE_KEY` and `TOKEN_ENCRYPTION_KEY`. A value it cannot open
+stops it, so nothing is skipped silently; a value that changed between its
+read and its reseal is left to whoever changed it. Every count must be zero
+before phase 3 drops `legacy_open`.
+
 **Rolling back sealing (0024 A and C, phase 1).** Once a value is sealed, the
 code before it cannot read it, so reverting that code alone cuts the user off
 until they reconnect. Revert, then at once run
