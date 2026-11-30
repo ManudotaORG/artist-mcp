@@ -3,7 +3,7 @@
  * a write can be found and undone. See 0001.
  */
 
-import { appendFile, mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { appendFile, chmod, mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { GraphError } from './client.js';
@@ -64,8 +64,11 @@ export const recordWrite = async (entry: WriteRecord): Promise<void> => {
   const line = JSON.stringify({ at: new Date().toISOString(), ...entry });
   try {
     const path = auditPath();
-    await mkdir(dirname(path), { recursive: true });
-    await appendFile(path, line + '\n', 'utf8');
+    // Owner-only, like tokens.json beside it (0024 C). The mode on append
+    // applies only to a new file, so one made 0644 before is narrowed too.
+    await mkdir(dirname(path), { recursive: true, mode: 0o700 });
+    await appendFile(path, line + '\n', { encoding: 'utf8', mode: 0o600 });
+    await chmod(path, 0o600);
   } catch (err) {
     // A pending line must be kept before the write, or the write does not
     // happen.
@@ -151,7 +154,7 @@ const forgetWrites = async (belongs: (operation: string) => boolean): Promise<nu
   });
   if (removed === 0) return 0;
   const temporary = `${path}.${process.pid}.tmp`;
-  await writeFile(temporary, kept.map((line) => line + '\n').join(''), 'utf8');
+  await writeFile(temporary, kept.map((line) => line + '\n').join(''), { encoding: 'utf8', mode: 0o600 });
   await rename(temporary, path);
   return removed;
 };
