@@ -2312,7 +2312,7 @@ const createServer = async (
               ? `Not deleted yet. This event is the musician's own:\n\n${r.preview}\n\n` +
                 (r.attendees ? `${r.attendees}\n\n` : "") +
                 `Show them this. Only after their yes, call again with confirmation_token ${r.confirmation_token}.`
-              : `Deleted from ${r.calendar_id}:\n\n${r.deleted}\n\nIn the calendar's bin for 30 days.`;
+              : `Deleted from ${r.calendar_id}:\n\n${r.deleted}\n\nIn the calendar's bin for 30 days; the musician can restore it from there in Google Calendar.`;
           return { content: [{ type: "text", text }] };
         } catch (err) {
           return errorResult(err);
