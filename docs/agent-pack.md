@@ -143,9 +143,9 @@ session: the tool list from the first request, the briefing once
 `list_agent_workflows` returns. The tool list is re-sent with each request, but
 as an unchanging prefix it is normally prompt-cached rather than paid again in
 full; what accumulates is tool output. On 2026-11-30, at every grant, the tool
-list was about 9,400 tokens and the briefing about 12,100, most of it
-`policy:patch` and `policy:intake` — so the briefing is the larger, and where
-size work should start.
+list was about 9,100 tokens and the briefing about 9,700 after a pass over
+`policy:patch` and `policy:intake` (from 12,100). Hosted's briefing, from the
+vendored pack, is about 23,000.
 [Decision 0007](decisions/0007-the-token-carries-the-payload.md) is a rejected
 attempt at the write half, kept for its measurements — read it before proposing
 anything there, because it also records what would have to change for the
