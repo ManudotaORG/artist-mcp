@@ -11,7 +11,14 @@ grants rather than allowlist them (one reconnect each; the musician's ChatGPT
 grant was already HMAC'd and kept). Client secrets are still accepted in the
 legacy form, with no cutoff: authenticating as a client yields nothing without
 a code or refresh token, both HMAC'd, and the service role could make any client
-public anyway. Sealing in Node (A and C) is not built.
+public anyway. **Phase 1 of A and C built 2026-11-30:** `sealed.ts` (AES-256-GCM, the
+key ring, associated data per row), byte-storing functions beside the old ones
+(`20261130120000_sealed_storage.sql`), connections, task pages and the write
+log's `summary`, `pre_image` and `wrote` sealed on write, legacy values opened
+through `legacy_open` and resealed on read (write-log rows stay plaintext
+until the sweep), the Vercel failure log reduced to ids, and the local
+`writes.log` 0600. Phases 2 (sweep) and 3 (drop the PGP functions and
+`legacy_open`) are not built.
 Prompted by findings 6 and 8 of the 2026-11-29 adversarial review (recorded in
 [scope.md](../scope.md)), and by two reproductions made while sizing them that
 show the review understated the problem.

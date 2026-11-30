@@ -5,14 +5,18 @@ import { hostedTokens } from '@/lib/hosted-tokens';
 import { tickByKey, undoById, type TickDeps, type TickState } from '@/lib/task-tick-view';
 import { hostedAudit, hostedWriteLog } from '@/lib/write-audit';
 import { writeGrantsFor } from '@/lib/write-grants';
+import { where } from '@/lib/sealed';
+import { openStored, sealForStorage } from '@/lib/stored-value';
 import { supabaseAdmin } from '@/lib/supabase/admin';
 import { SINCE_OVERLAP_MS, listNotebookTasks, readTaskPages } from '@/lib/task-refresh';
-import { buildTaskView, type Snapshot } from '@/lib/task-view-model';
+import { buildTaskView, type Snapshot, type SnapshotPage } from '@/lib/task-view-model';
 
 /**
  * The hosted task view's store and refresh (0020). The user id comes from the
  * caller's session, never from a form; the snapshot goes through service-role
- * functions, its task text encrypted.
+ * functions, its task text sealed in Node and bound to the user and page
+ * (0024 A). A page stored before that opens through `legacy_open` and is
+ * resealed on the read that finds it.
  */
 
 /** Under sixty, by enough to store what was read. As the MCP route's budget. */
@@ -20,19 +24,42 @@ const READ_BUDGET_MS = 50_000;
 /** What one request's page reads may take; the rest are read by the next. */
 const NOTEBOOK_DEADLINE_MS = 40_000;
 
-const key = (): string => {
-  const value = process.env.TOKEN_ENCRYPTION_KEY;
-  if (!value) throw new Error('TOKEN_ENCRYPTION_KEY is not set on this deployment.');
-  return value;
+const sealTasks = (userId: string, pageId: string, tasks: unknown): string =>
+  sealForStorage(JSON.stringify(tasks), where.taskPage(userId, pageId));
+
+type StoredPage = Omit<SnapshotPage, 'tasks'> & { tasks: string | null };
+
+const openPage = async (userId: string, page: StoredPage): Promise<SnapshotPage> => {
+  if (page.tasks === null) return { ...page, tasks: null };
+  const aad = where.taskPage(userId, page.page_id);
+  const opened = await openStored(page.tasks, aad);
+  if (opened.legacy) {
+    // Only if unchanged since the read: a refresh in between has stored it sealed.
+    const { error } = await supabaseAdmin().rpc('reseal_task_page', {
+      p_user_id: userId,
+      p_page_id: page.page_id,
+      p_expected: page.tasks,
+      p_tasks: sealForStorage(opened.value, aad),
+    });
+    if (error) console.warn(`[artist-mcp] task view page not resealed: ${error.message}`);
+  }
+  return { ...page, tasks: JSON.parse(opened.value) as SnapshotPage['tasks'] };
 };
 
 export const readTaskView = async (userId: string): Promise<Snapshot> => {
-  const { data, error } = await supabaseAdmin().rpc('task_view_for', {
+  const { data, error } = await supabaseAdmin().rpc('task_view_stored_for', {
     p_user_id: userId,
-    p_key: key(),
   });
   if (error) throw new Error(`Die Aufgabenansicht konnte nicht gelesen werden: ${error.message}`);
-  return data as Snapshot;
+  const stored = data as Omit<Snapshot, 'pages'> & { pages: StoredPage[] };
+  try {
+    const pages = await Promise.all(stored.pages.map((page) => openPage(userId, page)));
+    return { ...stored, pages };
+  } catch (err) {
+    throw new Error(
+      `Die Aufgabenansicht konnte nicht gelesen werden: ${err instanceof Error ? err.message : String(err)}`,
+    );
+  }
 };
 
 export const chooseNotebooks = async (userId: string, notebooks: string[]): Promise<void> => {
@@ -186,12 +213,16 @@ export const readPending = async (
     const { pages, left } = await readTaskPages(dispatcherFor(userId), notebook, row.pending, {
       deadlineMs: NOTEBOOK_DEADLINE_MS,
     });
-    const { data, error } = await supabaseAdmin().rpc('store_task_pages', {
+    // A page read is sent sealed; one that failed keeps its error, as before.
+    const { data, error } = await supabaseAdmin().rpc('store_task_pages_sealed', {
       p_user_id: userId,
-      p_key: key(),
       p_started_at: claimed.refresh_started_at,
       p_notebook: notebook,
-      p_pages: pages,
+      p_pages: pages.map((page) =>
+        page.tasks !== null && typeof page.tasks === 'object'
+          ? { page_id: page.page_id, sealed: sealTasks(userId, page.page_id, page.tasks) }
+          : { page_id: page.page_id, error: page.error },
+      ),
     });
     if (error) throw new Error(error.message);
     console.warn(
@@ -240,11 +271,10 @@ const tickDeps = (userId: string): TickDeps => ({
     }),
   store: async (pageId, tasks) => {
     if (tasks === null) return;
-    const { error } = await supabaseAdmin().rpc('store_task_page', {
+    const { error } = await supabaseAdmin().rpc('store_task_page_sealed', {
       p_user_id: userId,
-      p_key: key(),
       p_page_id: pageId,
-      p_tasks: tasks,
+      p_tasks: typeof tasks === 'object' ? sealTasks(userId, pageId, tasks) : null,
     });
     if (error)
       console.warn(`[artist-mcp] task view page not stored after a tick: ${error.message}`);

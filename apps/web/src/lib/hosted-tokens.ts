@@ -3,6 +3,8 @@ import 'server-only';
 import { GraphError } from '@manudota/artist-mcp/client';
 import { postToken } from '@manudota/artist-mcp/oauth';
 import { webClient } from '@/lib/connect';
+import { where } from '@/lib/sealed';
+import { openStored, sealForStorage } from '@/lib/stored-value';
 import { supabaseAdmin } from '@/lib/supabase/admin';
 
 /**
@@ -11,6 +13,11 @@ import { supabaseAdmin } from '@/lib/supabase/admin';
  * a lease lets one request refresh while the others wait for its result, so
  * concurrent requests never spend one refresh token twice. Microsoft may rotate
  * refresh tokens; whatever comes back is stored.
+ *
+ * Tokens are sealed in Node, bound to the user and provider (0024 A). One
+ * stored before that is opened through `legacy_open`, and a refresh token
+ * read that way is resealed in place, which converts a Google connection,
+ * whose refresh token is never reissued.
  */
 
 type ProviderName = 'microsoft' | 'google';
@@ -29,15 +36,9 @@ const WAIT_ATTEMPTS = 40; // 10s, comfortably past a normal exchange.
 const READ_TIMEOUT_MS = 8_000;
 const readSignal = () => AbortSignal.timeout(READ_TIMEOUT_MS);
 
-const need = (name: string): string => {
-  const value = process.env[name];
-  if (value === undefined || value === '') {
-    throw new GraphError(`${name} is not set on this deployment.`, false);
-  }
-  return value;
-};
-
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+type Stored = { refresh_token: string; access_token: string | null };
 
 /**
  * The token a request may spend, refreshing it only if nobody else already is.
@@ -68,16 +69,43 @@ export const hostedTokens =
     }
     const config = client.config;
 
-    const cached = async (): Promise<string | null> => {
+    const refreshAad = where.connection('refresh_token', userId, provider);
+    const accessAad = where.connection('access_token', userId, provider);
+
+    /** The row as stored, or null when there is no connection. */
+    const stored = async (): Promise<Stored | null> => {
       const { data, error } = await db
-        .rpc('connection_access_token', {
-          p_user_id: userId,
-          p_key: need('TOKEN_ENCRYPTION_KEY'),
-          p_provider: provider,
-        })
+        .rpc('connection_stored', { p_user_id: userId, p_provider: provider })
         .abortSignal(readSignal());
       if (error) throw new GraphError(`Could not read the stored token: ${error.message}`, false);
-      return data as string | null;
+      const row = (Array.isArray(data) ? data[0] : data) as Stored | undefined;
+      return row ?? null;
+    };
+
+    const cached = async (): Promise<string | null> => {
+      const row = await stored();
+      if (row === null || row.access_token === null) return null;
+      return (await openStored(row.access_token, accessAad)).value;
+    };
+
+    /** The refresh token, resealed on the spot when it was stored the old way. */
+    const refreshTokenOf = async (row: Stored): Promise<string> => {
+      const opened = await openStored(row.refresh_token, refreshAad);
+      if (opened.legacy) {
+        // Only if it is still the value read: a refresh that rotated it in
+        // between has already stored the new one sealed.
+        const { error } = await db.rpc('reseal_connection', {
+          p_user_id: userId,
+          p_provider: provider,
+          p_expected: row.refresh_token,
+          p_refresh_token: sealForStorage(opened.value, refreshAad),
+        });
+        if (error)
+          console.warn(
+            `[artist-mcp] could not reseal a ${provider} refresh token: ${error.message}`,
+          );
+      }
+      return opened.value;
     };
 
     const hit = await cached();
@@ -101,13 +129,7 @@ export const hostedTokens =
       // False means no row matched: someone holds the lease, or there is no
       // connection. Told apart, so a missing connection is not reported as a
       // timeout.
-      const { data: exists } = await db
-        .rpc('connection_refresh_token', {
-          p_user_id: userId,
-          p_key: need('TOKEN_ENCRYPTION_KEY'),
-          p_provider: provider,
-        })
-        .abortSignal(readSignal());
+      const exists = await stored();
       if (exists === null) {
         throw new GraphError(`No ${config.label} connection for this account.`, true);
       }
@@ -128,19 +150,11 @@ export const hostedTokens =
     }
 
     try {
-      const { data: refreshToken, error: readError } = await db
-        .rpc('connection_refresh_token', {
-          p_user_id: userId,
-          p_key: need('TOKEN_ENCRYPTION_KEY'),
-          p_provider: provider,
-        })
-        .abortSignal(readSignal());
-      if (readError) {
-        throw new GraphError(`Could not read the stored token: ${readError.message}`, false);
-      }
-      if (refreshToken === null) {
+      const row = await stored();
+      if (row === null) {
         throw new GraphError(`No ${config.label} connection for this account.`, true);
       }
+      const refreshToken = await refreshTokenOf(row);
 
       // A confidential client authenticates on every exchange, so both
       // providers get the web client's secret.
@@ -148,7 +162,7 @@ export const hostedTokens =
         config,
         {
           grant_type: 'refresh_token',
-          refresh_token: refreshToken as string,
+          refresh_token: refreshToken,
           // No scope: a refresh token carries what it was granted, asking for
           // more is rejected, and hosted stores no scope to send back.
           client_id: client.clientId,
@@ -171,13 +185,12 @@ export const hostedTokens =
           ? tokens.refresh_token
           : null;
 
-      const { error: writeError } = await db.rpc('store_refreshed_tokens', {
+      const { error: writeError } = await db.rpc('store_refreshed_sealed', {
         p_user_id: userId,
-        p_key: need('TOKEN_ENCRYPTION_KEY'),
-        p_access_token: tokens.access_token,
-        p_expires_at: new Date(Date.now() + lifetime * 1000).toISOString(),
-        p_refresh_token: rotated,
         p_provider: provider,
+        p_access_token: sealForStorage(tokens.access_token, accessAad),
+        p_expires_at: new Date(Date.now() + lifetime * 1000).toISOString(),
+        p_refresh_token: rotated === null ? null : sealForStorage(rotated, refreshAad),
       });
 
       // The exchange already happened, so a failure to store its result is
