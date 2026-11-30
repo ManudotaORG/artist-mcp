@@ -15,8 +15,7 @@ import { buildTaskView, type Snapshot, type SnapshotPage } from '@/lib/task-view
  * The hosted task view's store and refresh (0020). The user id comes from the
  * caller's session, never from a form; the snapshot goes through service-role
  * functions, its task text sealed in Node and bound to the user and page
- * (0024 A). A page stored before that opens through `legacy_open` and is
- * resealed on the read that finds it.
+ * (0024 A).
  */
 
 /** Under sixty, by enough to store what was read. As the MCP route's budget. */
@@ -29,21 +28,10 @@ const sealTasks = (userId: string, pageId: string, tasks: unknown): string =>
 
 type StoredPage = Omit<SnapshotPage, 'tasks'> & { tasks: string | null };
 
-const openPage = async (userId: string, page: StoredPage): Promise<SnapshotPage> => {
+const openPage = (userId: string, page: StoredPage): SnapshotPage => {
   if (page.tasks === null) return { ...page, tasks: null };
-  const aad = where.taskPage(userId, page.page_id);
-  const opened = await openStored(page.tasks, aad);
-  if (opened.legacy) {
-    // Only if unchanged since the read: a refresh in between has stored it sealed.
-    const { error } = await supabaseAdmin().rpc('reseal_task_page', {
-      p_user_id: userId,
-      p_page_id: page.page_id,
-      p_expected: page.tasks,
-      p_tasks: sealForStorage(opened.value, aad),
-    });
-    if (error) console.warn(`[artist-mcp] task view page not resealed: ${error.message}`);
-  }
-  return { ...page, tasks: JSON.parse(opened.value) as SnapshotPage['tasks'] };
+  const opened = openStored(page.tasks, where.taskPage(userId, page.page_id));
+  return { ...page, tasks: JSON.parse(opened) as SnapshotPage['tasks'] };
 };
 
 export const readTaskView = async (userId: string): Promise<Snapshot> => {
@@ -54,16 +42,16 @@ export const readTaskView = async (userId: string): Promise<Snapshot> => {
   const stored = data as Omit<Snapshot, 'pages'> & { pages: StoredPage[] };
   // A page that will not open is shown as unread, not as the whole view
   // failing: the next refresh stores it again.
-  const pages = await Promise.all(
-    stored.pages.map((page) =>
-      openPage(userId, page).catch((err: unknown) => {
-        console.warn(
-          `[artist-mcp] task view page ${page.page_id} did not open: ${err instanceof Error ? err.message : err}`,
-        );
-        return { ...page, tasks: null, error: 'Nicht lesbar, bitte aktualisieren' };
-      }),
-    ),
-  );
+  const pages = stored.pages.map((page) => {
+    try {
+      return openPage(userId, page);
+    } catch (err) {
+      console.warn(
+        `[artist-mcp] task view page ${page.page_id} did not open: ${err instanceof Error ? err.message : err}`,
+      );
+      return { ...page, tasks: null, error: 'Nicht lesbar, bitte aktualisieren' };
+    }
+  });
   return { ...stored, pages };
 };
 

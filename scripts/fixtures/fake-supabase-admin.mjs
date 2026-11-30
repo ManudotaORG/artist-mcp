@@ -9,8 +9,8 @@
  * app never looked a credential up in its legacy form.
  *
  * For sealing (0024 A and C): connections hold base64 as the `*_stored`
- * functions return it, and a "legacy" value is base64 of `pgp:` and the
- * plaintext, which `legacy_open` alone opens and records in `legacyOpened`.
+ * functions return it. There is no function that opens a value: since phase 3
+ * the database has none, and a call to one here throws, as an unknown name.
  */
 
 const state = () => {
@@ -18,7 +18,6 @@ const state = () => {
   const db = globalThis.__fakeSupabase;
   db.connections ??= [];
   db.audit ??= [];
-  db.legacyOpened ??= [];
   return globalThis.__fakeSupabase;
 };
 
@@ -43,12 +42,6 @@ const rpcs = {
     if (c) c.locked = false;
     return one(null);
   },
-  reseal_connection: (db, p) => {
-    const c = connection(db, p);
-    if (!c || c.refresh_token !== p.p_expected) return one(false);
-    c.refresh_token = p.p_refresh_token;
-    return one(true);
-  },
   store_refreshed_sealed: (db, p) => {
     const c = connection(db, p);
     if (c) {
@@ -57,12 +50,6 @@ const rpcs = {
       c.locked = false;
     }
     return one(null);
-  },
-  legacy_open: (db, { p_value }) => {
-    const text = Buffer.from(p_value, 'base64').toString('utf8');
-    if (!text.startsWith('pgp:')) return { data: null, error: { code: '39000', message: 'Wrong key or corrupt data' } };
-    db.legacyOpened.push(p_value);
-    return one(text.slice(4));
   },
   record_write: (db, p) => {
     db.audit.push({

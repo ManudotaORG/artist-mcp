@@ -21,7 +21,14 @@ until the sweep), the Vercel failure log reduced to ids, and the local
 2026-11-30:** `scripts/seal-sweep.mjs` (counts by default, `--apply` seals)
 reseals what read-repair has not reached, drops old access tokens, seals the
 write-log rows recorded before, and counts what is left, OAuth credentials
-included. Phase 3 (drop the PGP functions and `legacy_open`) is not built.
+included; run the same day, it left nothing in the old form. **Phase 3 built
+2026-11-30:** `20261130140000_drop_pgp_functions.sql` drops the seven
+functions that took the key, `legacy_open`, and the read-repair beside it; a
+test asserts no function in `public` has a key parameter or calls
+`pgp_sym_*`. The web code no longer reads the old form, the write log reads
+plain text as unopenable, and the sweep and rollback scripts are removed. The
+sha256 fallback for **client secrets** stays: all ten registered clients,
+the musician's ChatGPT among them, still hold one.
 Prompted by findings 6 and 8 of the 2026-11-29 adversarial review (recorded in
 [scope.md](../scope.md)), and by two reproductions made while sizing them that
 show the review understated the problem.

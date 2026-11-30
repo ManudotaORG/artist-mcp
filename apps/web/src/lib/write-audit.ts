@@ -5,7 +5,7 @@
  * (0024 C). Rows recorded before that are plaintext and read as they are.
  */
 
-import { isSealedText, openText, sealText, where } from '@/lib/sealed';
+import { openText, sealText, where } from '@/lib/sealed';
 import { supabaseAdmin } from '@/lib/supabase/admin';
 import { UnrecordedWriteError } from '@manudota/artist-mcp/audit';
 import type { RecordWrite, WrittenRecord } from '@manudota/artist-mcp/audit';
@@ -80,12 +80,14 @@ export const hostedWriteLog =
         write_id: (row.write_id as string | null) ?? null,
         status: (row.status as string | null) ?? null,
       };
-      // A sealed value that will not open reads as null, never as something
-      // else: an undo matching against null refuses, and one bad row does not
-      // take every other undo down with it.
+      // A value that will not open reads as null, never as something else: an
+      // undo matching against null refuses, and one bad row does not take
+      // every other undo down with it. Plain text counts as not opening (0024
+      // phase 3): the sweep left none, and the service role can insert a row
+      // without the key, so a plaintext pre-image would be one it chose.
       const opened = (column: 'summary' | 'pre_image' | 'wrote'): string | null => {
         const value = row[column] as string | null;
-        if (value === null || value === undefined || !isSealedText(value)) return value ?? null;
+        if (value === null || value === undefined) return null;
         try {
           return openText(value, where.writeAudit(column, userId, entry));
         } catch {

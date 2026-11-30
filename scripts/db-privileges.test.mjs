@@ -114,9 +114,9 @@ before(() => {
   }
 
   admin(`
-    select public.set_connection('${A}', 'rt-a-microsoft', 'test-key', 'microsoft');
-    select public.set_connection('${A}', 'rt-a-google', 'test-key', 'google');
-    select public.set_connection('${B}', 'rt-b-microsoft', 'test-key', 'microsoft');
+    select public.set_connection_sealed('${A}', 'microsoft', 'cnQtYS1taWNyb3NvZnQ=');
+    select public.set_connection_sealed('${A}', 'google', 'cnQtYS1nb29nbGU=');
+    select public.set_connection_sealed('${B}', 'microsoft', 'cnQtYi1taWNyb3NvZnQ=');
   `);
 });
 

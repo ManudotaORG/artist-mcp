@@ -3,7 +3,7 @@ import 'server-only';
 import { GraphError } from '@manudota/artist-mcp/client';
 import { postToken } from '@manudota/artist-mcp/oauth';
 import { webClient } from '@/lib/connect';
-import { isSealed, where } from '@/lib/sealed';
+import { where } from '@/lib/sealed';
 import { openStored, sealForStorage } from '@/lib/stored-value';
 import { supabaseAdmin } from '@/lib/supabase/admin';
 
@@ -14,10 +14,8 @@ import { supabaseAdmin } from '@/lib/supabase/admin';
  * concurrent requests never spend one refresh token twice. Microsoft may rotate
  * refresh tokens; whatever comes back is stored.
  *
- * Tokens are sealed in Node, bound to the user and provider (0024 A). A
- * refresh token stored before that is opened through `legacy_open` and
- * resealed in place, which converts a Google connection, whose refresh token
- * is never reissued; an access token stored before is ignored and refreshed.
+ * Tokens are sealed in Node, bound to the user and provider (0024 A); the
+ * database stores bytes and never sees the key.
  */
 
 type ProviderName = 'microsoft' | 'google';
@@ -82,36 +80,11 @@ export const hostedTokens =
       return row ?? null;
     };
 
-    /**
-     * A cached access token, if one is sealed. One stored the old way counts
-     * as a miss: it would send the key on every request until it expired,
-     * and the refresh it causes stores both tokens sealed.
-     */
+    /** A cached access token, if there is one. */
     const cached = async (): Promise<string | null> => {
       const row = await stored();
       if (row === null || row.access_token === null) return null;
-      if (!isSealed(Buffer.from(row.access_token, 'base64'))) return null;
-      return (await openStored(row.access_token, accessAad)).value;
-    };
-
-    /** The refresh token, resealed on the spot when it was stored the old way. */
-    const refreshTokenOf = async (row: Stored): Promise<string> => {
-      const opened = await openStored(row.refresh_token, refreshAad);
-      if (opened.legacy) {
-        // Only if it is still the value read: a refresh that rotated it in
-        // between has already stored the new one sealed.
-        const { error } = await db.rpc('reseal_connection', {
-          p_user_id: userId,
-          p_provider: provider,
-          p_expected: row.refresh_token,
-          p_refresh_token: sealForStorage(opened.value, refreshAad),
-        });
-        if (error)
-          console.warn(
-            `[artist-mcp] could not reseal a ${provider} refresh token: ${error.message}`,
-          );
-      }
-      return opened.value;
+      return openStored(row.access_token, accessAad);
     };
 
     const hit = await cached();
@@ -160,7 +133,7 @@ export const hostedTokens =
       if (row === null) {
         throw new GraphError(`No ${config.label} connection for this account.`, true);
       }
-      const refreshToken = await refreshTokenOf(row);
+      const refreshToken = openStored(row.refresh_token, refreshAad);
 
       // A confidential client authenticates on every exchange, so both
       // providers get the web client's secret.
