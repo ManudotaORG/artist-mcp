@@ -169,13 +169,12 @@ docs/           the brief
   they never agreed to, since registration is gated on the grant and not on the
   token's scope.
 - **A rule the tool applies beats a rule the description states.** A tool
-  description is re-sent with every request and obeyed only when the model
-  remembers it; a tool's own output arrives once, when the situation is real.
-  Move a rule into what a tool returns where you can — but output is paid per
-  call, so it only wins when the calls that pay for it are the calls that use
-  it. Measure that separately, with
-  `pnpm --filter @manudota/artist-mcp context-budget`; the tool list, not the
-  briefing, is where most of a session's context goes.
+  description is obeyed only when the model remembers it; a tool's own output
+  arrives when the situation is real. But the tool list and the briefing each
+  sit in context once per session (the briefing is the larger), while output
+  stays in context on every call that prints it — so a rule moved into output
+  only wins when the calls that pay for it are the calls that use it. Measure
+  with `pnpm --filter @manudota/artist-mcp context-budget`.
 - **A rule in a role is not in force.** Roles arrive in the briefing as a
   one-line summary; only project types and the policies in the `ALWAYS` array
   behind `alwaysInFull` in `server.ts` load in full. Read "Editing the pack" in

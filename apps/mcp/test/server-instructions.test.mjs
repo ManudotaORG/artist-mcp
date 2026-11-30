@@ -3,6 +3,7 @@ import { spawn } from 'node:child_process';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
+import { createServer } from '../dist/server.js';
 
 const entry = resolve(fileURLToPath(new URL('../dist/index.js', import.meta.url)));
 
@@ -156,22 +157,21 @@ test('a granted install names its writes in the handshake', async () => {
 });
 
 /**
- * The handshake used to say "Everything else is read-only, including all of
- * OneNote" for any grant, which was true of every capability that existed
- * before onenote-create and became the opposite of the truth with it. A server
- * stating a boundary wrongly about itself is worse than one stating it weakly.
+ * A summary sentence about OneNote once contradicted the grant beside it ("read-only,
+ * including all of OneNote" under onenote-edit). Each capability states its own boundary.
  */
-test('a OneNote grant stops the handshake calling OneNote read-only', async () => {
-  const { instructions } = await initialize(['--allow-writes', 'onenote-create']);
-  assert.match(instructions, /onenote-create/);
-  assert.doesNotMatch(instructions, /read-only, including all of OneNote/);
-  // What it says instead has to be the actual shape of the permission.
-  assert.match(instructions, /cannot change or delete any page/);
-});
-
-test('a calendar-only grant still says all of OneNote is read-only', async () => {
-  const { instructions } = await initialize(['--allow-writes', 'calendar-create']);
-  assert.match(instructions, /read-only, including all of OneNote/);
+test('no OneNote grant is contradicted by the handshake or the briefing', async () => {
+  for (const grant of ['onenote-create', 'onenote-create-section', 'onenote-edit']) {
+    const { instructions } = await initialize(['--allow-writes', grant]);
+    const server = await createServer(async () => ({}), [grant]);
+    const briefing = (await server._registeredTools.list_agent_workflows.handler({})).content
+      .map((c) => c.text)
+      .join('\n');
+    for (const text of [instructions, briefing]) {
+      assert.doesNotMatch(text, /read-only, including all of OneNote/, grant);
+      assert.doesNotMatch(text, /cannot change or delete any page, including ones it created/, grant);
+    }
+  }
 });
 
 /**
@@ -182,11 +182,11 @@ test('a calendar-only grant still says all of OneNote is read-only', async () =>
 test('the capability line stays a sentence, not a document', async () => {
   const { instructions } = await initialize([
     '--allow-writes',
-    'calendar-create,calendar-delete,onenote-create',
+    'calendar-create,calendar-delete,onenote-create,onenote-create-section,onenote-edit',
   ]);
   assert.ok(
     instructions.length < 1500,
-    `instructions are ${instructions.length} chars with two grants; the capability ` +
+    `instructions are ${instructions.length} chars with every grant; the capability ` +
       'line is turning into prose. Shorten the descriptions in WRITE_CAPABILITIES.',
   );
 });

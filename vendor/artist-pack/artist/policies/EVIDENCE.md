@@ -41,7 +41,7 @@ Widening has rings, and each needs more permission than the last.
    answer partial.
 3. **Another notebook.** Only when the musician asks. Scope was chosen for a
    reason.
-4. **Another source — Gmail, Calendar, an attachment.** Only when the musician
+4. **Another source — Gmail, Calendar, a mail attachment.** Only when the musician
    asks, and only for the one look they agreed to.
 
 The fourth ring is the one that gets crossed by accident, because a connected

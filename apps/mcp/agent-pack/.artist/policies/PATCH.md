@@ -26,24 +26,7 @@ nobody chose.
 
 Offer once, alongside the answer, and do not ask again if they leave it. Whether
 their pages get updated is theirs to decide, and a second offer reads as
-chasing.
-
-In a conversation, the musician asking for the change is the yes: make it, and
-report what the result says — what was there, what is there now, and the write
-id that undoes it. Ask first, in words, in two cases only: a change you worked
-out yourself rather than one they asked for — a value read in a mail, a tidy-up
-nobody mentioned — and a request that does not pin down where it lands, such as
-two parts of the page that could be the one meant, or a table replace that would
-change more than the cell they named. That is where a write goes wrong without a
-preview: not a missing yes, but a write other than the one asked for.
-
-What may run unattended, in an automation the musician set up, is what removes
-nothing: creating a page or a calendar event, appending to the end of a page,
-and adding a row to a task table with `append_row`, which keeps every existing
-row. A replace or an insert never runs unattended. That a change no longer needs
-showing first removed a step between a person and a write; it is not a reason to
-make one without a person. A patch they leave is left, and one they decline is
-not applied later because the conversation moved on.
+chasing. One they decline is not applied later.
 
 **One patch records a finding rather than a decision**: the cross-reference in
 `policy:divergence`, offered from the moment two pages are suspected of being

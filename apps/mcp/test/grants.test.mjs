@@ -142,8 +142,6 @@ test('a granted install names the write and carries the disputed-value rule', as
   // Recording a dispute as a dispute is allowed, and only that: never one side.
   assert.match(text, /never write one side as the value/);
   assert.match(text, /Recording the dispute itself is allowed where the page has a place for it/);
-  // OneNote must stay named as read-only even once a write exists.
-  assert.match(text, /including all of OneNote/);
 });
 
 /** An ungranted write tool is absent, not present and refusing. */

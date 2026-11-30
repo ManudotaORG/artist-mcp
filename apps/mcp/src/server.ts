@@ -857,8 +857,7 @@ const renderWorkflowBriefing = async (
       : [
           "# What this install may change",
           "This install has been granted the writes below by the user, at " +
-            "install time. Everything not listed here remains read-only, " +
-            "including all of OneNote.",
+            "install time. Everything not listed here remains read-only.",
           ...writes.map((name) => `- ${name}: ${WRITE_CAPABILITIES[name]}`),
           // Recording a dispute is not settling one: the CL Aufgaben convention
           // (UNGEKLÄRT, both values under "Widersprüchliche Angaben") stays
@@ -935,7 +934,7 @@ const ROW_UPDATE_PARAMS = {
 };
 
 /**
- * What is true of reading any attachment, composed into all four attachment
+ * What is true of reading any attachment, composed into both read_*_attachment
  * tools. Permission is deliberately not here: mail and page attachments are
  * asked for on different terms.
  */
@@ -1091,19 +1090,12 @@ const capabilityLine = (writes: readonly WriteCapability[]): string => {
       "anything in OneNote, Gmail or Google Calendar, and must never offer to."
     );
   }
-  // Derived from the grants, so the handshake cannot claim OneNote is read-only
-  // when it is not.
-  const onenote = writes.includes('onenote-create')
-    ? " In OneNote it can add new pages and nothing else: it cannot change or " +
-      "delete any page, including ones it created, because the permission it " +
-      "holds cannot express that."
-    : " Everything else is read-only, including all of OneNote.";
-
+  // Each capability states its own boundary; a second, summarising sentence
+  // about OneNote is what used to contradict them.
   return (
     " This install has been granted these writes by the user: " +
     writes.map((name) => `${name} (${WRITE_CAPABILITIES[name]})`).join('; ') +
     "." +
-    onenote +
     " Never describe this server as read-only while any write is granted, and " +
     "never write a value the notebook has not settled."
   );
@@ -1152,7 +1144,7 @@ const createServer = async (
 
   tool(
     "list_agent_workflows",
-    "List the read-only artist roles, project types, and policies available " +
+    "List the artist roles, project types, and policies available " +
       "at runtime. Whatever comes back in full is in force as returned and is " +
       "not optional reading — the project-type playbooks and several policies " +
       "arrive that way, governing the survey, the classification, what is " +
@@ -1222,7 +1214,7 @@ const createServer = async (
         .describe(
           "Name of the notebook to list, exactly as returned by a previous " +
             "call in this conversation, or named by the user in it. Omit when " +
-            "they have not chosen one — omitting asks them, which is correct. " +
+            "they have not chosen one. " +
             "Never fill this in from saved context, an earlier session, or a " +
             "notebook you happen to know the user has: a plausible guess here " +
             "is indistinguishable from their choice and produces a confident " +
@@ -1255,8 +1247,7 @@ const createServer = async (
           "What changed on or after this date, as an ISO date such as " +
             "2026-08-10. Use it for 'what moved this week'. On accounts where " +
             "OneNote reports page modification times, this returns PAGES. On " +
-            "accounts where it does not — Microsoft returns the creation date " +
-            "in that field on some of them — it returns the SECTIONS that " +
+            "accounts where it does not, it returns the SECTIONS that " +
             "changed instead, because which page changed is genuinely unknown " +
             "there. The reply says which of the two it gave you. Never report " +
             "a section as a changed page.",
@@ -1449,11 +1440,7 @@ const createServer = async (
         .string()
         .optional()
         .describe(
-          "The notebook_key printed with the notebook list, passed back exactly " +
-            "as it was given. Required alongside `notebook` on an account with " +
-            "more than one notebook: it is how this tool knows the name came " +
-            "from the list rather than from somewhere outside the conversation. " +
-            "Never invent one, and never reuse one from an earlier session.",
+          "As list_notes takes it.",
         ),
       since: z
         .string()
@@ -1483,7 +1470,7 @@ const createServer = async (
         .optional()
         .describe(
           "Instead of sketches, read only each section's CL Aufgaben page and return its " +
-            "tasks: one request per section plus one per page. `since` then means sections changed",
+            "tasks: one request per section plus one per page. `since` then filters sections",
         ),
       include_done: z
         .boolean()
@@ -1640,9 +1627,7 @@ const createServer = async (
       "A page too long for one answer comes back in parts, and the answer says " +
       "so and how to continue — a page is never truncated silently. " +
       "Anything attached to the page — a stage plan, a rider, a contract — is " +
-      "listed by name and type, but its contents are not fetched. OneNote " +
-      "reports no size for these, so none is shown; that says nothing about " +
-      "how long the file is. The " +
+      "listed by name and type, but its contents are not fetched. The " +
       "text of a page is not the whole of a page: if something is listed, it " +
       "is recorded, so never report it as missing on the strength of the text " +
       "alone. Read one with read_page_attachment.",
@@ -1654,9 +1639,7 @@ const createServer = async (
         .min(1)
         .optional()
         .describe(
-          "Which part of a long page to read. Omit for the first. A OneNote " +
-            "page has no page numbers, so parts are lengths of text, not " +
-            "anything the page itself records.",
+          "Which part of a long page to read. Omit for the first.",
         ),
       // Only where an edit can follow: the one read that pays for the whole
       // index, for a part the cap left out.
@@ -2018,8 +2001,7 @@ const createServer = async (
       attachment_id: z
         .string()
         .describe(
-          "The attachment id from read_email, e.g. \"2\" or \"1.2\". It is the " +
-            "file's position in the message, so it stays valid.",
+          "The attachment id from read_email, e.g. \"2\" or \"1.2\".",
         ),
       from_page: z
         .number()
@@ -2092,17 +2074,13 @@ const createServer = async (
       "than starting a new one. Read the contents of one attachment on a " +
       "OneNote page, using an id from read_note. map_page_attachment first " +
       "tells you which pages are worth reading. " +
-      ATTACHMENT_READING +
-      " A page attachment is part of the working unit itself, not supporting " +
-      "evidence for it: a stage plan or a rider attached to the page is what " +
-      "the page records, so never report one as missing when it is listed.",
+      ATTACHMENT_READING,
     {
       note_id: z.string().describe("The id of the page the attachment is on"),
       attachment_id: z
         .string()
         .describe(
-          "The attachment id from read_note's list. It is the page's own " +
-            "resource id, which survives edits to the page, so it stays valid.",
+          "The attachment id from read_note's list.",
         ),
       from_page: z
         .number()
@@ -2227,8 +2205,8 @@ const createServer = async (
       WRITE_CONSENT +
         "Replaces ONE event that artist-mcp itself created: it writes the new " +
         "event first and removes the old one after, so an interruption leaves a " +
-        "visible duplicate rather than a gap. Use it to move an event in time, to " +
-        "rename it, or to move it to another calendar with to_calendar_id. It is " +
+        "visible duplicate rather than a gap. Use it only to move an event to another calendar " +
+        "(to_calendar_id) or in an automation; otherwise use edit_calendar_event. It is " +
         "not an update — the replacement has its own id, and reminders or " +
         "notifications on the old event are lost; say so. Anything the musician " +
         "made themselves, or that was shared onto their calendar, is refused. A " +
@@ -2248,14 +2226,8 @@ const createServer = async (
         summary: z.string().describe("The title it should have, as the source words it"),
         start: z
           .string()
-          .describe(
-            "YYYY-MM-DD for an all-day event, or an RFC3339 date-time such as 2026-10-16T20:00:00",
-          ),
-        end: z
-          .string()
-          .describe(
-            "The same kind as start. For an all-day event Google reads this as EXCLUSIVE, so a task due on 2026-10-30 is start 2026-10-30, end 2026-10-31",
-          ),
+          .describe("As create_calendar_event takes it"),
+        end: z.string().describe("As create_calendar_event takes it"),
         time_zone: z.string().optional(),
         location: z.string().optional(),
         description: z.string().optional(),
@@ -2340,7 +2312,7 @@ const createServer = async (
               ? `Not deleted yet. This event is the musician's own:\n\n${r.preview}\n\n` +
                 (r.attendees ? `${r.attendees}\n\n` : "") +
                 `Show them this. Only after their yes, call again with confirmation_token ${r.confirmation_token}.`
-              : `Deleted from ${r.calendar_id}:\n\n${r.deleted}\n\nIn the calendar's bin for 30 days.`;
+              : `Deleted from ${r.calendar_id}:\n\n${r.deleted}\n\nIn the calendar's bin for 30 days; the musician can restore it from there in Google Calendar.`;
           return { content: [{ type: "text", text }] };
         } catch (err) {
           return errorResult(err);
@@ -2412,7 +2384,8 @@ const createServer = async (
       "create_onenote_page",
       WRITE_CONSENT +
         "Creates ONE new page in OneNote, beside the page it was composed from — " +
-        "pass source_page unless the musician named a section. It CANNOT edit or " +
+        "pass source_page. It CANNOT " +
+        (isGranted(grants, "onenote-edit") ? "" : "edit or ") +
         "delete any page, including the ones it creates: a page created by " +
         "mistake stays until the musician removes it in OneNote themselves. There " +
         "is no bulk form, and it never changes an existing page, so it is not a " +
@@ -2504,8 +2477,8 @@ const createServer = async (
                   // Said by grant: with `onenote-edit` a page this tool created
                   // can be appended to. Removing one is by hand either way.
                   (isGranted(grants, "onenote-edit")
-                    ? "\nThis tool can append to it with that id, and change it after " +
-                      "showing the change first. It cannot remove it: that is done by hand in OneNote."
+                    ? "\nThis tool can append to it and change it with that id. " +
+                      "It cannot remove it: that is done by hand in OneNote."
                     : "\nThis tool cannot change or remove it."),
               },
             ],
@@ -2659,8 +2632,7 @@ const createServer = async (
         "(\"Recorded as write …\"): removes a row or line it added or inserted, puts back a row it changed, " +
         "or puts back what a replace overwrote, a whole table included. " +
         "Only while that still reads exactly as written — if the musician has edited, ticked or removed it " +
-        "since, it is refused and nothing changes. It removes nothing else, ever. In a conversation, " +
-        "show the musician what will be undone and wait for their yes.",
+        "since, it is refused and nothing changes. It removes nothing else, ever.",
       {
         write_id: z.string().describe("The id a write result named, as \"Recorded as write …\""),
       },
@@ -2680,8 +2652,7 @@ const createServer = async (
     "Call this before concluding that something is NOT in the calendar. A search of one calendar that finds nothing is not evidence of absence — it is evidence about one calendar. Gigs commonly sit on a band, venue or shared calendar rather than the primary one. " +
       "Lists the Google calendars this musician has, with which one is primary " +
       "and whether each is writable by them. Read-only: this never creates, " +
-      "changes or removes a calendar or an event. Takes no arguments, because " +
-      "the value is knowing the whole set. Use the ids it returns as " +
+      "changes or removes a calendar or an event. Use the ids it returns as " +
       "calendar_id for list_events. If the result says it is partial, repeat " +
       "that limitation in your answer rather than reporting a clean absence. " +
       "Requires a Google connection.",
