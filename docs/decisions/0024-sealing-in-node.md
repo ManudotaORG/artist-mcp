@@ -17,8 +17,11 @@ key ring, associated data per row), byte-storing functions beside the old ones
 log's `summary`, `pre_image` and `wrote` sealed on write, legacy values opened
 through `legacy_open` and resealed on read (write-log rows stay plaintext
 until the sweep), the Vercel failure log reduced to ids, and the local
-`writes.log` 0600. Phases 2 (sweep) and 3 (drop the PGP functions and
-`legacy_open`) are not built.
+`writes.log` 0600. Deployed and verified live the same day. **Phase 2 built
+2026-11-30:** `scripts/seal-sweep.mjs` (counts by default, `--apply` seals)
+reseals what read-repair has not reached, drops old access tokens, seals the
+write-log rows recorded before, and counts what is left, OAuth credentials
+included. Phase 3 (drop the PGP functions and `legacy_open`) is not built.
 Prompted by findings 6 and 8 of the 2026-11-29 adversarial review (recorded in
 [scope.md](../scope.md)), and by two reproductions made while sizing them that
 show the review understated the problem.
