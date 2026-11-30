@@ -487,7 +487,7 @@ package, before being triaged. Order is the agreed priority.
   0644 before is narrowed on the next write; tested). The sweep sealed the
   rows recorded before (381, on 2026-11-30), and since phase 3 a plaintext
   value reads as one that did not open, so a row inserted with the service role
-  cannot feed an undo. Open: phase 3 deployed, and a swept row read back live
+  cannot feed an undo (deployed 2026-11-30). Open: a swept row read back live
   (the musician's next undo).
 
 - [ ] **6. The encryption key travels to Postgres on every call.** Under
@@ -505,8 +505,11 @@ package, before being triaged. Order is the agreed priority.
   on 2026-11-30 and left nothing in the old form; the task view read back from
   the swept pages. **Phase 3 built 2026-11-30:** every function that took the
   key is dropped (`20261130140000_drop_pgp_functions.sql`), and a Postgres
-  test asserts none is left. Open: deploying the code, then applying the
-  migration to production.
+  test asserts none is left. Deployed and applied 2026-11-30 (#328): checked
+  read-only afterwards, no function in `public` takes the key or calls
+  `pgp_sym_*`, and the musician's sealed connections, ChatGPT grant and 5
+  write grants are as before. Open: his next token refresh seen live on the
+  new code.
 
 - [ ] **Smaller, next release:** Supabase error text returned to
   unauthenticated callers; GitHub Actions pinned by tag in the publishing
