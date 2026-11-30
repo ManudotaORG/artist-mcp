@@ -45,8 +45,8 @@ jobs:
 
   # What the migrations leave in force, asked of a real Postgres: the privilege
   # matrix for anon and authenticated, that disconnect actually deletes
-  # (scripts/db-privileges.test.mjs), and that values stored before sealing in
-  # Node still open (scripts/sealed-storage.test.mjs). Without the variable
+  # (scripts/db-privileges.test.mjs), and that sealed values round-trip while no
+  # function takes the key (scripts/sealed-storage.test.mjs). Without the variable
   # those tests skip, so this job is the one place they are guaranteed to run.
   database:
     name: Database privileges

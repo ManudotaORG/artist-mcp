@@ -7,12 +7,10 @@ import { fileURLToPath } from 'node:url';
 import { isSealed, keyRing, open, seal, where } from '../apps/web/src/lib/sealed.ts';
 
 /**
- * Phase 1 of 0024 A against a real Postgres: values stored the old way, by the
- * functions that take the key, still open through the new path and are
- * resealed in place; sealed values round-trip through the byte-storing
- * functions; and a sealed value copied into another user's row does not open.
- * Every hosted connection in production is in the old form when this ships,
- * so the first test is the one that keeps everyone connected.
+ * 0024 A against a real Postgres: sealed values round-trip through the
+ * byte-storing functions, a sealed value copied into another user's row does
+ * not open, and (phase 3) no function in the database takes the key or
+ * calls pgcrypto's symmetric functions, so the key never reaches Postgres.
  *
  * Needs `psql` and `ARTIST_MCP_TEST_DATABASE_URL`, like db-privileges.test.mjs.
  */
@@ -29,7 +27,7 @@ const stub = fileURLToPath(new URL('scripts/fixtures/supabase-stub.sql', root));
 
 const A = 'aaaaaaaa-0000-4000-8000-000000000001';
 const B = 'bbbbbbbb-0000-4000-8000-000000000002';
-const KEY = 'legacy-master-key';
+const KEY = 'master-key';
 const ring = keyRing(undefined, KEY);
 
 const database = `artist_sealed_${process.pid}`;
@@ -79,33 +77,6 @@ const stored = (user, provider) => {
   return { refresh, access: access === '' ? null : access };
 };
 
-test('a connection stored the old way opens, and is resealed only while unchanged', { skip }, () => {
-  sql(`select public.set_connection('${A}', 'rt-legacy', ${lit(KEY)}, 'microsoft')`);
-  sql(
-    `select public.store_refreshed_tokens('${A}', ${lit(KEY)}, 'at-legacy', ` +
-      `now() + interval '1 hour', null, 'microsoft')`,
-  );
-
-  const row = stored(A, 'microsoft');
-  assert.equal(isSealed(Buffer.from(row.refresh, 'base64')), false, 'stored the old way');
-  assert.equal(sql(`select public.legacy_open(${lit(row.refresh)}, ${lit(KEY)})`), 'rt-legacy');
-  assert.equal(sql(`select public.legacy_open(${lit(row.access)}, ${lit(KEY)})`), 'at-legacy');
-
-  const aad = where.connection('refresh_token', A, 'microsoft');
-  const resealed = b64(seal('rt-legacy', aad, ring));
-  assert.equal(
-    sql(`select public.reseal_connection('${A}', 'microsoft', ${lit(row.refresh)}, ${lit(resealed)})`),
-    't',
-  );
-  // Read again by a request that still holds the old value: refused, so a
-  // rotation in between is never overwritten.
-  assert.equal(
-    sql(`select public.reseal_connection('${A}', 'microsoft', ${lit(row.refresh)}, ${lit(resealed)})`),
-    'f',
-  );
-  assert.equal(open(Buffer.from(stored(A, 'microsoft').refresh, 'base64'), aad, ring), 'rt-legacy');
-});
-
 test('sealed tokens round-trip, a refresh keeps an unrotated token, a reconnect drops the cache', { skip }, () => {
   const rAad = where.connection('refresh_token', B, 'google');
   const aAad = where.connection('access_token', B, 'google');
@@ -132,6 +103,10 @@ test('sealed tokens round-trip, a refresh keeps an unrotated token, a reconnect 
 
 test("a sealed token copied into another user's row does not open there", { skip }, () => {
   sql(
+    `select public.set_connection_sealed('${A}', 'microsoft', ` +
+      `${lit(b64(seal('rt-of-a', where.connection('refresh_token', A, 'microsoft'), ring)))})`,
+  );
+  sql(
     `select public.set_connection_sealed('${B}', 'microsoft', ` +
       `${lit(b64(seal('rt-of-b', where.connection('refresh_token', B, 'microsoft'), ring)))})`,
   );
@@ -145,24 +120,17 @@ test("a sealed token copied into another user's row does not open there", { skip
   assert.throws(() => open(copied, where.connection('refresh_token', A, 'microsoft'), ring));
 });
 
-test('a task page stored the old way opens and reseals; sealed pages store and read back', { skip }, () => {
+test('sealed task pages store and read back', { skip }, () => {
+  const aad = where.taskPage(A, 'p1');
   sql(`
     insert into public.task_view_users (user_id) values ('${A}');
     insert into public.task_view_notebooks (user_id, notebook) values ('${A}', 'Saison');
     insert into public.task_view_pages (user_id, page_id, notebook, section, title, read_at, tasks)
     values ('${A}', 'p1', 'Saison', 'S', 'CL Aufgaben', now(),
-            extensions.pgp_sym_encrypt('{"tasks":[],"delegated":[]}', ${lit(KEY)}));
+            decode(${lit(b64(seal('{"tasks":[],"delegated":[]}', aad, ring)))}, 'base64'));
   `);
   const page = JSON.parse(sql(`select public.task_view_stored_for('${A}')`)).pages[0];
-  assert.equal(isSealed(Buffer.from(page.tasks, 'base64')), false);
-  assert.deepEqual(JSON.parse(sql(`select public.legacy_open(${lit(page.tasks)}, ${lit(KEY)})`)), {
-    tasks: [],
-    delegated: [],
-  });
-
-  const aad = where.taskPage(A, 'p1');
-  const resealed = b64(seal('{"tasks":[],"delegated":[]}', aad, ring));
-  assert.equal(sql(`select public.reseal_task_page('${A}', 'p1', ${lit(page.tasks)}, ${lit(resealed)})`), 't');
+  assert.ok(isSealed(Buffer.from(page.tasks, 'base64')));
 
   const ticked = b64(seal('{"tasks":[{"text":"Hotel"}],"delegated":[]}', aad, ring));
   assert.equal(sql(`select public.store_task_page_sealed('${A}', 'p1', ${lit(ticked)})`), '1');
@@ -204,11 +172,10 @@ test('a refresh stores pages read as sealed, and a failed read as its error', { 
   assert.equal(back.some((p) => p.page_id === 'not-listed'), false);
 });
 
-test('only the service role may call the new functions', { skip }, () => {
+test('only the service role may call the sealed-storage functions', { skip }, () => {
   const names = [
-    'connection_stored', 'set_connection_sealed', 'store_refreshed_sealed', 'reseal_connection',
-    'task_view_stored_for', 'store_task_pages_sealed', 'store_task_page_sealed', 'reseal_task_page',
-    'legacy_open',
+    'connection_stored', 'set_connection_sealed', 'store_refreshed_sealed',
+    'task_view_stored_for', 'store_task_pages_sealed', 'store_task_page_sealed',
   ];
   for (const name of names) {
     const out = sql(`
@@ -217,5 +184,19 @@ test('only the service role may call the new functions', { skip }, () => {
            unnest(array['anon', 'authenticated', 'service_role']) r
       where n.nspname = 'public' and p.proname = '${name}'`);
     assert.equal(out, 'anon=false,authenticated=false,service_role=true', name);
+  }
+});
+
+test('no function takes the key, and none encrypts or decrypts in Postgres (phase 3)', { skip }, () => {
+  const offenders = sql(`
+    select string_agg(p.oid::regprocedure::text, ', ' order by 1)
+    from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+    where n.nspname = 'public'
+      and (coalesce(p.proargnames, '{}') && array['p_key']
+           or p.prosrc ~* 'pgp_(sym|pub)_(en|de)crypt'
+           or p.prosrc ~* '\\m(legacy_open|set_connection|connection_refresh_token|connection_access_token|store_refreshed_tokens|store_task_pages?|task_view_for)\\s*\\(')`);
+  assert.equal(offenders, '', `functions that take or use the key: ${offenders}`);
+  for (const gone of ['legacy_open(text,text)', 'set_connection(uuid,text,text,text)', 'task_view_for(uuid,text)']) {
+    assert.equal(sql(`select to_regprocedure('public.${gone}') is null`), 't', gone);
   }
 });
