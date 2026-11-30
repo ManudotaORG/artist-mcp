@@ -146,7 +146,7 @@ const resolveRegistry = async (): Promise<Resolution> => {
     // Replacing rather than layering, where the deployment says so (hosted):
     // what is served is exactly what is in that directory. An unknown mode
     // layers. `readLocalRegistry` already refuses an empty directory.
-    if (process.env.ARTIST_MCP_PACK_MODE === 'replace') byId.clear();
+    if (packReplacesBundle()) byId.clear();
 
     for (const entry of local) {
       byId.set(entry.id, { ...entry, source: 'local', origin: localRoot });
@@ -414,8 +414,15 @@ const describeSeed = ({ root, container, added, unchanged, yours }: SeedResult):
   console.log('Edit any of them, or add your own alongside them.');
 };
 
+/**
+ * The directory is the whole pack, not a user's edits over the shipped one
+ * (hosted). Its files are the deployment's, so nobody is told they can edit them.
+ */
+const packReplacesBundle = (): boolean => process.env.ARTIST_MCP_PACK_MODE === 'replace';
+
 export {
   DEFAULT_EDITABLE_DIRECTORY,
+  packReplacesBundle,
   describeSeed,
   seedEditablePack,
   installAgentPack,

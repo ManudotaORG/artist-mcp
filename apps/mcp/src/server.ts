@@ -3,7 +3,7 @@ import { McpServer, type RegisteredTool } from "@modelcontextprotocol/sdk/server
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
 import { WRITE_CAPABILITIES, isGranted, type WriteCapability } from "./grants.js";
-import { listAgentWorkflows, loadAgentWorkflow, type ResolvedEntry } from "./agents.js";
+import { listAgentWorkflows, loadAgentWorkflow, packReplacesBundle, type ResolvedEntry } from "./agents.js";
 import { COLOR_NAMES } from "./calendar.js";
 import { GraphError } from "./client.js";
 import { annotationsFor } from "./tool-annotations.js";
@@ -829,7 +829,7 @@ const renderWorkflowBriefing = async (
 
   // Say when the rules are the user's own, and name the files, so a request to
   // improve a playbook gets the file to change.
-  const local = entries.filter((entry) => entry.source === "local");
+  const local = packReplacesBundle() ? [] : entries.filter((entry) => entry.source === "local");
   const provenance =
     local.length > 0
       ? [
@@ -1177,7 +1177,7 @@ const createServer = async (
         // Naming the file only for a local one. A bundled path points inside an
         // npx cache: noise the user cannot act on and should not be told to edit.
         const provenance =
-          workflow.source === "local"
+          workflow.source === "local" && !packReplacesBundle()
             ? `\n\nThis is the user's own file, not the shipped version: ` +
               `${join(workflow.origin, workflow.file)}`
             : "";

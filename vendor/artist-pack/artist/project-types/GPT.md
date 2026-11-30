@@ -6,12 +6,8 @@ One production or concert at the Staatstheater am Gärtnerplatz, where Ruben is
 Chefdirigent. The house engages nobody: he is already there. That is what makes
 this category different from every other one.
 
-The working unit is the project as the notebook records it, usually gathered on
-a `CL` page — `CL Aufgaben`, but also `CL Status & Termine`, `CL Konditionen`,
-`CL Abrechnungsoptionen` and others; the notebooks name them differently. Whatever it is gathered on, updates and tasks go on its CL Aufgaben page (`policy:intake`).
-A project without one may still be a full working unit;
-what decides is whether the section records enough to work from. Where it
-records almost nothing, say the project is too thin to classify and ask.
+The working unit is the project as its section records it, gathered on its
+`CL` pages; updates and tasks go on its CL Aufgaben page (`policy:intake`).
 
 ## Classifying a project into this category
 
@@ -52,10 +48,7 @@ even when both are owed to the same person.
 
 ## Format
 
-**Oper.** Rehearsal structure: musikalische Proben with the pianist → szenische
-Proben with the director → Orchesterproben (OA → OSP → Bühnenproben →
-Bühnenorchesterproben) → Hauptproben (HP1/Klavierhauptprobe →
-Orchesterhauptprobe/HP2) → Generalprobe.
+**Oper.** Rehearsal structure as in `project-type:gastdirigat`.
 
 For a Neuproduktion the Strichfassung is worked out with the director and goes
 to the Notenbibliothek. For a Wiederaufnahme it is asked for rather than made,

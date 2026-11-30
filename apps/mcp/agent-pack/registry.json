@@ -15,7 +15,7 @@
       "name": "Divergence",
       "description": "When two pages in the notebook describe the same event, say so, and let the musician settle each fact the two disagree on. Neither page is the project — the event is, and the pages are two records of it.",
       "file": ".artist/policies/DIVERGENCE.md",
-      "sha256": "a14cacc20c0f9f48c5233b14097ae869e440eb0864ea6e300f0b7e9153fe1deb"
+      "sha256": "729011cf4bea835978b312d3c1f0145adb96530b9096a5362fdbd02d156a1d5b"
     },
     {
       "id": "policy:evidence",
@@ -31,7 +31,7 @@
       "name": "Intake",
       "description": "Turn an unorganized notebook into working units without inventing anything.",
       "file": ".artist/policies/INTAKE.md",
-      "sha256": "3442ea49c9072e3e9c84257b50c0ce0782169c3f3ed605c545c3401552d3f092"
+      "sha256": "d5f0a98a9fa3dc2c0eb2cceb70dc660b05298bbe1cca10490123e8119f6f1c6d"
     },
     {
       "id": "policy:local-state",
@@ -47,7 +47,7 @@
       "name": "Patch",
       "description": "Once the musician has decided something, hand them the smallest fragment that records it, and say which part of the page it goes under.",
       "file": ".artist/policies/PATCH.md",
-      "sha256": "2105c7c5343acc948e0aa49c6a945739789cc59c746f05b105ee01981bb1e9f7"
+      "sha256": "1ef352d5225d5d62baf2880974a671cc304f6ca2c522539c5984d93af9a10272"
     },
     {
       "id": "project-type:concert",

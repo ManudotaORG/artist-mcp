@@ -482,7 +482,7 @@ package, before being triaged. Order is the agreed priority.
   are readable with the service-role key alone, which cannot read the encrypted
   tokens or task text; a failed record also logs the entry to Vercel. Locally,
   `writes.log` is created 0644 and protected only by its 0700 directory.
-  **Phase 1 built 2026-11-30, not yet deployed** (0024 C): new rows are sealed
+  **Phase 1 deployed 2026-11-30** (0024 C, #319): new rows are sealed
   in Node, a failed record logs ids only, and `writes.log` is 0600 (a file made
   0644 before is narrowed on the next write; tested). Open: sealing the rows
   recorded before, in the phase-2 sweep.
@@ -491,13 +491,16 @@ package, before being triaged. Order is the agreed priority.
   Postgres defaults a failed decrypt logs no parameters; with
   `log_parameter_max_length_on_error = -1` the key is logged in full. The
   structural fix is encrypting in Node, with a key id, so the database holds
-  only ciphertext; that would also carry 8. **Phase 1 built 2026-11-30, not
-  yet deployed** (0024 A): values are sealed in Node with associated data, so a
+  only ciphertext; that would also carry 8. **Phase 1 deployed 2026-11-30**
+  (0024 A, #319): values are sealed in Node with associated data, so a
   ciphertext copied into another user's row fails to open (tested on Postgres);
   rows stored before open through `legacy_open`, the one function left that
   takes the key, and are resealed on read. Verified on local Supabase with the
-  real hosted code and rows seeded the old way. Open: the sweep (phase 2) and
-  dropping the PGP functions (phase 3).
+  real hosted code and rows seeded the old way, then live: the musician's
+  Microsoft and Google tokens were stored sealed on his first use after the
+  deploy, with his ChatGPT grant refreshing normally. Open: the sweep (phase 2,
+  which also converts the two idle users) and dropping the PGP functions
+  (phase 3).
 
 - [ ] **Smaller, next release:** Supabase error text returned to
   unauthenticated callers; GitHub Actions pinned by tag in the publishing
