@@ -339,7 +339,7 @@ test('the create result gives the page id, and says what this install can still 
 
   const withEdit = await text(['onenote-create', 'onenote-edit']);
   assert.match(withEdit, /id: p-new/);
-  assert.match(withEdit, /can append to it with that id/);
+  assert.match(withEdit, /can append to it and change it with that id/);
   assert.match(withEdit, /cannot remove it: that is done by hand/);
   assert.doesNotMatch(withEdit, /cannot change or remove/);
 });

@@ -13,7 +13,7 @@ Find the smallest set of OneNote pages that answers a focused question.
    costs a request per section and per page against an hourly limit.
 2. Read the primary working-unit page first.
 3. Read comparison pages only when the workflow needs precedent.
-4. Search OneNote only. Reach for email, calendar, or an attachment solely when
+4. Search OneNote only. Reach for email, calendar, or a mail attachment solely when
    the musician has asked for that specific look, then read one message or event
    at a time and stop.
 5. Return facts, contradictions, gaps, and exact source-page titles. Mark

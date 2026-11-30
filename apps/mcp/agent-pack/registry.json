@@ -23,7 +23,7 @@
       "name": "Evidence",
       "description": "Assume the likely shape of a page, then verify it. When the assumption does not hold, widen the search — never report the assumption's failure as a finding.",
       "file": ".artist/policies/EVIDENCE.md",
-      "sha256": "cc417be662a86fc4ddc8fdfd5342c688703b069dccbb3e50d3ae9e314a596919"
+      "sha256": "ae203de2626b528c4f1dc232ec1b72b49c9063475819748634def66e6f6fee36"
     },
     {
       "id": "policy:intake",
@@ -47,7 +47,7 @@
       "name": "Patch",
       "description": "Once the musician has decided something, hand them the smallest fragment that records it, and say which part of the page it goes under.",
       "file": ".artist/policies/PATCH.md",
-      "sha256": "2b80f2bf1d9c18411d6c73d09618974f724e604133acb8602e37b739247aa71a"
+      "sha256": "2105c7c5343acc948e0aa49c6a945739789cc59c746f05b105ee01981bb1e9f7"
     },
     {
       "id": "project-type:concert",
@@ -87,7 +87,7 @@
       "name": "Archivist",
       "description": "Find the smallest set of OneNote pages that answers a focused question.",
       "file": ".artist/roles/ARCHIVIST.md",
-      "sha256": "7835cb015f9f0668c3f3385ad05fa30f0b8dcf6c6ae45a5797d8819f7606b6db"
+      "sha256": "6613e0675276edc0b3a9b7169987978311ece49878bf6a17d79928d95d47298b"
     },
     {
       "id": "role:auditor",
