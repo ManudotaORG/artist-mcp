@@ -21,8 +21,8 @@ until the sweep), the Vercel failure log reduced to ids, and the local
 2026-11-30:** `scripts/seal-sweep.mjs` (counts by default, `--apply` seals)
 reseals what read-repair has not reached, drops old access tokens, seals the
 write-log rows recorded before, and counts what is left, OAuth credentials
-included; run the same day, it left nothing in the old form. **Phase 3 built
-2026-11-30:** `20261130140000_drop_pgp_functions.sql` drops the seven
+included; run the same day, it left nothing in the old form. **Phase 3 built,
+deployed and applied 2026-11-30:** `20261130140000_drop_pgp_functions.sql` drops the seven
 functions that took the key, `legacy_open`, and the read-repair beside it; a
 test asserts no function in `public` has a key parameter or calls
 `pgp_sym_*`. The web code no longer reads the old form, the write log reads
