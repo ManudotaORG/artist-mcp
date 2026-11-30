@@ -857,8 +857,7 @@ const renderWorkflowBriefing = async (
       : [
           "# What this install may change",
           "This install has been granted the writes below by the user, at " +
-            "install time. Everything not listed here remains read-only, " +
-            "including all of OneNote.",
+            "install time. Everything not listed here remains read-only.",
           ...writes.map((name) => `- ${name}: ${WRITE_CAPABILITIES[name]}`),
           // Recording a dispute is not settling one: the CL Aufgaben convention
           // (UNGEKLÄRT, both values under "Widersprüchliche Angaben") stays
@@ -935,7 +934,7 @@ const ROW_UPDATE_PARAMS = {
 };
 
 /**
- * What is true of reading any attachment, composed into all four attachment
+ * What is true of reading any attachment, composed into both read_*_attachment
  * tools. Permission is deliberately not here: mail and page attachments are
  * asked for on different terms.
  */
@@ -1091,19 +1090,12 @@ const capabilityLine = (writes: readonly WriteCapability[]): string => {
       "anything in OneNote, Gmail or Google Calendar, and must never offer to."
     );
   }
-  // Derived from the grants, so the handshake cannot claim OneNote is read-only
-  // when it is not.
-  const onenote = writes.includes('onenote-create')
-    ? " In OneNote it can add new pages and nothing else: it cannot change or " +
-      "delete any page, including ones it created, because the permission it " +
-      "holds cannot express that."
-    : " Everything else is read-only, including all of OneNote.";
-
+  // Each capability states its own boundary; a second, summarising sentence
+  // about OneNote is what used to contradict them.
   return (
     " This install has been granted these writes by the user: " +
     writes.map((name) => `${name} (${WRITE_CAPABILITIES[name]})`).join('; ') +
     "." +
-    onenote +
     " Never describe this server as read-only while any write is granted, and " +
     "never write a value the notebook has not settled."
   );
@@ -1152,7 +1144,7 @@ const createServer = async (
 
   tool(
     "list_agent_workflows",
-    "List the read-only artist roles, project types, and policies available " +
+    "List the artist roles, project types, and policies available " +
       "at runtime. Whatever comes back in full is in force as returned and is " +
       "not optional reading — the project-type playbooks and several policies " +
       "arrive that way, governing the survey, the classification, what is " +
@@ -1483,7 +1475,7 @@ const createServer = async (
         .optional()
         .describe(
           "Instead of sketches, read only each section's CL Aufgaben page and return its " +
-            "tasks: one request per section plus one per page. `since` then means sections changed",
+            "tasks: one request per section plus one per page. `since` then filters sections",
         ),
       include_done: z
         .boolean()
@@ -2412,7 +2404,8 @@ const createServer = async (
       "create_onenote_page",
       WRITE_CONSENT +
         "Creates ONE new page in OneNote, beside the page it was composed from — " +
-        "pass source_page unless the musician named a section. It CANNOT edit or " +
+        "pass source_page. It CANNOT " +
+        (isGranted(grants, "onenote-edit") ? "" : "edit or ") +
         "delete any page, including the ones it creates: a page created by " +
         "mistake stays until the musician removes it in OneNote themselves. There " +
         "is no bulk form, and it never changes an existing page, so it is not a " +
@@ -2504,8 +2497,8 @@ const createServer = async (
                   // Said by grant: with `onenote-edit` a page this tool created
                   // can be appended to. Removing one is by hand either way.
                   (isGranted(grants, "onenote-edit")
-                    ? "\nThis tool can append to it with that id, and change it after " +
-                      "showing the change first. It cannot remove it: that is done by hand in OneNote."
+                    ? "\nThis tool can append to it and change it with that id. " +
+                      "It cannot remove it: that is done by hand in OneNote."
                     : "\nThis tool cannot change or remove it."),
               },
             ],
@@ -2659,8 +2652,7 @@ const createServer = async (
         "(\"Recorded as write …\"): removes a row or line it added or inserted, puts back a row it changed, " +
         "or puts back what a replace overwrote, a whole table included. " +
         "Only while that still reads exactly as written — if the musician has edited, ticked or removed it " +
-        "since, it is refused and nothing changes. It removes nothing else, ever. In a conversation, " +
-        "show the musician what will be undone and wait for their yes.",
+        "since, it is refused and nothing changes. It removes nothing else, ever.",
       {
         write_id: z.string().describe("The id a write result named, as \"Recorded as write …\""),
       },
