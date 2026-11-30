@@ -68,7 +68,10 @@ export const recordWrite = async (entry: WriteRecord): Promise<void> => {
     // applies only to a new file, so one made 0644 before is narrowed too.
     await mkdir(dirname(path), { recursive: true, mode: 0o700 });
     await appendFile(path, line + '\n', { encoding: 'utf8', mode: 0o600 });
-    await chmod(path, 0o600);
+    // Best effort: a volume that refuses chmod must not refuse the write.
+    await chmod(path, 0o600).catch((err: unknown) =>
+      console.warn(`[artist-mcp] could not make the write log owner-only: ${err}`),
+    );
   } catch (err) {
     // A pending line must be kept before the write, or the write does not
     // happen.

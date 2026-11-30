@@ -101,7 +101,10 @@ export const GET = async (
   let sealed: string;
   try {
     sealed = sealForStorage(refreshToken, where.connection('refresh_token', user.id, provider));
-  } catch {
+  } catch (err) {
+    console.error(
+      `[artist-mcp] cannot seal a connection: ${err instanceof Error ? err.message : err}`,
+    );
     return fail('This deployment cannot store connections.');
   }
 
@@ -111,7 +114,12 @@ export const GET = async (
     p_refresh_token: sealed,
   });
 
-  if (error) return fail(`Could not store the connection: ${error.message}`);
+  if (error) {
+    console.error(
+      `[artist-mcp] storing a ${provider} connection failed: ${error.code ?? ''} ${error.message}`,
+    );
+    return fail('Could not store the connection. Try again in a minute.');
+  }
 
   return done(`connected=${provider}`);
 };

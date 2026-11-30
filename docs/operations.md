@@ -271,7 +271,8 @@ until they reconnect. Revert, then at once run
 `node scripts/unseal-hosted.mjs` (counts only) and `--apply`, with the
 production `NEXT_PUBLIC_SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` and
 `TOKEN_ENCRYPTION_KEY`. It writes every sealed value back through the functions
-that take the key, and rewrites sealed write-log values as plain text. Not the
+that take the key, drops sealed access tokens (the reverted code refreshes
+them), and rewrites sealed write-log values as plain text. Not the
 other way round: the sealing code reseals what it reads. Verified on local
 Supabase on 2026-11-30, reading back through the old functions. Remove the
 script with phase 3, when those functions go.

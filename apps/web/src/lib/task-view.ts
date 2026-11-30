@@ -52,14 +52,19 @@ export const readTaskView = async (userId: string): Promise<Snapshot> => {
   });
   if (error) throw new Error(`Die Aufgabenansicht konnte nicht gelesen werden: ${error.message}`);
   const stored = data as Omit<Snapshot, 'pages'> & { pages: StoredPage[] };
-  try {
-    const pages = await Promise.all(stored.pages.map((page) => openPage(userId, page)));
-    return { ...stored, pages };
-  } catch (err) {
-    throw new Error(
-      `Die Aufgabenansicht konnte nicht gelesen werden: ${err instanceof Error ? err.message : String(err)}`,
-    );
-  }
+  // A page that will not open is shown as unread, not as the whole view
+  // failing: the next refresh stores it again.
+  const pages = await Promise.all(
+    stored.pages.map((page) =>
+      openPage(userId, page).catch((err: unknown) => {
+        console.warn(
+          `[artist-mcp] task view page ${page.page_id} did not open: ${err instanceof Error ? err.message : err}`,
+        );
+        return { ...page, tasks: null, error: 'Nicht lesbar, bitte aktualisieren' };
+      }),
+    ),
+  );
+  return { ...stored, pages };
 };
 
 export const chooseNotebooks = async (userId: string, notebooks: string[]): Promise<void> => {

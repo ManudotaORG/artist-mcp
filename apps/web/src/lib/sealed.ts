@@ -38,14 +38,21 @@ export const keyRing = (
   configured: string | undefined = process.env.TOKEN_ENCRYPTION_KEYS,
   master: string | undefined = process.env.TOKEN_ENCRYPTION_KEY,
 ): KeyRing => {
-  const spec = configured && configured.trim() !== '' ? configured : master ? `k0:${master}` : '';
-  if (spec === '') throw new Error('TOKEN_ENCRYPTION_KEY is not configured.');
-  const cached = rings.get(spec);
+  const ringed = configured !== undefined && configured.trim() !== '';
+  if (!ringed && !master) throw new Error('TOKEN_ENCRYPTION_KEY is not configured.');
+  // The master value is taken whole, never parsed as a ring: it may hold
+  // commas or colons.
+  const cacheKey = ringed ? `ring\n${configured}` : `master\n${master}`;
+  const cached = rings.get(cacheKey);
   if (cached) return cached;
 
   const keys = new Map<string, Buffer>();
   let current: string | undefined;
-  for (const part of spec.split(',')) {
+  if (!ringed) {
+    keys.set('k0', derive(master as string));
+    current = 'k0';
+  }
+  for (const part of ringed ? (configured as string).split(',') : []) {
     const at = part.indexOf(':');
     const id = part.slice(0, at).trim();
     const secret = part.slice(at + 1);
@@ -56,7 +63,7 @@ export const keyRing = (
     current ??= id;
   }
   const ring = { current: current as string, keys };
-  rings.set(spec, ring);
+  rings.set(cacheKey, ring);
   return ring;
 };
 

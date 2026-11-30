@@ -26,8 +26,12 @@ export const openStored = async (stored: string, aad: string): Promise<Opened> =
     p_value: stored,
     p_key: legacyKey(),
   });
-  // Postgres's own message can name the key's parameter; it is not repeated.
-  if (error || typeof data !== 'string') throw new Error('A stored value could not be opened.');
+  if (error || typeof data !== 'string') {
+    // The code says why (a stale schema cache, a wrong key); the message is
+    // not repeated, since Postgres's can quote the call.
+    console.error(`[artist-mcp] legacy_open failed: ${error?.code ?? 'no text returned'}`);
+    throw new Error('A stored value could not be opened.');
+  }
   return { value: data, legacy: true };
 };
 

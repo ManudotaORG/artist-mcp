@@ -13,8 +13,9 @@
  * undone by the next request. Until this has run, the reverted code fails to
  * read a sealed value (an error, not a loss); the script is safe to run again.
  *
- * - Connections go back through `set_connection` and `store_refreshed_tokens`,
- *   which take the key, as the old code's writes did.
+ * - Refresh tokens go back through `set_connection`, which takes the key, as
+ *   the old code's writes did. Sealed access tokens are dropped, and the
+ *   reverted code refreshes them.
  * - Task pages go back through `store_task_page`.
  * - Write-log values are rewritten in place, as plain text. `write_audit` has
  *   no function that amends a row, deliberately; this is the one exception,
@@ -73,19 +74,18 @@ for (const c of connections) {
     }
   }
   if (access !== null && isSealed(access)) {
+    // Dropped rather than written back: the reverted code refreshes it, and
+    // writing it through store_refreshed_tokens would release a lease another
+    // request may be holding.
     counts.accessTokens += 1;
-    const value = open(access, where.connection('access_token', c.user_id, c.provider));
     if (apply) {
       must(
-        await db.rpc('store_refreshed_tokens', {
-          p_user_id: c.user_id,
-          p_key: key,
-          p_access_token: value,
-          p_expires_at: c.access_token_expires_at,
-          p_refresh_token: null,
-          p_provider: c.provider,
-        }),
-        'store_refreshed_tokens',
+        await db
+          .from('connections')
+          .update({ access_token: null, access_token_expires_at: null })
+          .eq('user_id', c.user_id)
+          .eq('provider', c.provider),
+        'connections',
       );
     }
   }

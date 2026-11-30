@@ -91,6 +91,16 @@ test('the ring: TOKEN_ENCRYPTION_KEY alone is key k0, and rotation keeps old val
   assert.throws(() => open(after, aad, keyRing(undefined, 'master-key')), /key k1/);
 });
 
+test('a master key with commas or colons is taken whole, not parsed as a ring', () => {
+  const aad = where.taskPage(A, 'p');
+  const odd = keyRing(undefined, 'pass,phrase:with,odd:characters');
+  assert.equal(sealedKeyId(seal('x', aad, odd)), 'k0');
+  assert.equal(open(seal('x', aad, odd), aad, odd), 'x');
+  // Only the part before the first comma would survive a parse; it must not
+  // be the key in use.
+  assert.throws(() => open(seal('x', aad, odd), aad, keyRing(undefined, 'pass')));
+});
+
 test('a malformed ring or no key is a refusal', () => {
   assert.throws(() => keyRing('', ''), /TOKEN_ENCRYPTION_KEY/);
   assert.throws(() => keyRing('no-colon', 'x'), /malformed/);

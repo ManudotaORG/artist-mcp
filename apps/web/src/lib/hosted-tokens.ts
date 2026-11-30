@@ -3,7 +3,7 @@ import 'server-only';
 import { GraphError } from '@manudota/artist-mcp/client';
 import { postToken } from '@manudota/artist-mcp/oauth';
 import { webClient } from '@/lib/connect';
-import { where } from '@/lib/sealed';
+import { isSealed, where } from '@/lib/sealed';
 import { openStored, sealForStorage } from '@/lib/stored-value';
 import { supabaseAdmin } from '@/lib/supabase/admin';
 
@@ -14,10 +14,10 @@ import { supabaseAdmin } from '@/lib/supabase/admin';
  * concurrent requests never spend one refresh token twice. Microsoft may rotate
  * refresh tokens; whatever comes back is stored.
  *
- * Tokens are sealed in Node, bound to the user and provider (0024 A). One
- * stored before that is opened through `legacy_open`, and a refresh token
- * read that way is resealed in place, which converts a Google connection,
- * whose refresh token is never reissued.
+ * Tokens are sealed in Node, bound to the user and provider (0024 A). A
+ * refresh token stored before that is opened through `legacy_open` and
+ * resealed in place, which converts a Google connection, whose refresh token
+ * is never reissued; an access token stored before is ignored and refreshed.
  */
 
 type ProviderName = 'microsoft' | 'google';
@@ -82,9 +82,15 @@ export const hostedTokens =
       return row ?? null;
     };
 
+    /**
+     * A cached access token, if one is sealed. One stored the old way counts
+     * as a miss: it would send the key on every request until it expired,
+     * and the refresh it causes stores both tokens sealed.
+     */
     const cached = async (): Promise<string | null> => {
       const row = await stored();
       if (row === null || row.access_token === null) return null;
+      if (!isSealed(Buffer.from(row.access_token, 'base64'))) return null;
       return (await openStored(row.access_token, accessAad)).value;
     };
 
