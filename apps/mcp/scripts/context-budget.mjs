@@ -2,9 +2,11 @@
 /**
  * What this server costs a session before the musician has said anything.
  *
- * Two numbers, and they are not the same kind. Tool descriptions sit in context
- * for every request; the briefing is sent once, when list_agent_workflows is
- * called. Both grow by accident — a rule added to a policy is loaded by every
+ * Two numbers, both held in context for the whole session: the tool list from
+ * the first request, the briefing from when list_agent_workflows returns. The
+ * tool list is re-sent with each request, but as an unchanging prefix it is
+ * normally prompt-cached, so it does not pile up; tool results do. Both grow
+ * by accident — a rule added to a policy is loaded by every
  * session for ever, whether or not it could apply — so this exists to make that
  * visible rather than discovered later.
  *
@@ -54,15 +56,12 @@ for (const grants of cases) {
   console.log(`\n${label}`);
   console.log(`  ${String(tools.length).padStart(3)} tools`);
   console.log(
-    `  ${String(wire).padStart(6)} chars  ~${tokens(wire)} tokens  TOOL LIST, EVERY REQUEST` +
+    `  ${String(wire).padStart(6)} chars  ~${tokens(wire)} tokens  tool list` +
       ` (${descriptions} description, ${schemas} schema)`,
   );
+  console.log(`  ${String(briefing).padStart(6)} chars  ~${tokens(briefing)} tokens  briefing`);
   console.log(
-    `  ${String(briefing).padStart(6)} chars  ~${tokens(briefing)} tokens  briefing, once per session`,
-  );
-  console.log(
-    `  the tool list outweighs the whole briefing after ` +
-      `${(briefing / wire).toFixed(1)} turns`,
+    `  ${String(wire + briefing).padStart(6)} chars  ~${tokens(wire + briefing)} tokens  in context before the first answer`,
   );
 }
 
