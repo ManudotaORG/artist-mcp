@@ -32,16 +32,6 @@ nobody mentioned — and a request that does not pin down where it lands, such a
 two parts of the page that could be the one meant, or a table replace that would
 change more than the cell they named.
 
-What may run unattended, in an automation the musician set up, is what removes
-nothing: creating a page, appending to the end of a page, and adding a row to a
-task table with `append_row` — and, on a
-CL Aufgaben page only, setting a Frist a mail states or a rule gives, as the next
-section says. A calendar event is created only when the musician asks for
-it, whatever create_calendar_event says about automations. A tick is never
-made unattended, and neither is a replace or an insert. A patch they leave is
-left, and one they decline is not applied later because the conversation moved
-on.
-
 ## Whose page is it <!-- needs:onenote-edit -->
 
 `onenote-edit` can change **pages this tool created** and no others, and you
@@ -58,7 +48,11 @@ So offer to apply only where you can see the page is this tool's own:
   chat" below. If the write is refused anyway, say that it was and hand the same
   change over to be pasted; do not retry.
 - **In an automation the musician set up, that CL Aufgaben page is the only page
-  written to, and only by adding.** A new task goes in as a row of its task
+  written to, and only by adding** — or created, where it is missing and the
+  prompt allows it (`role:digest` 5). No calendar event is created unattended,
+  whatever create_calendar_event says about automations, and no replace or
+  insert runs. A patch they leave is left, and one they decline is not applied
+  later because the conversation moved on. A new task goes in as a row of its task
   table with `append_row`, or below everything
   already on the page where the table cannot take it — tagged either way, and
   naming where it came from: the mail or page, and its date. **One change to an
